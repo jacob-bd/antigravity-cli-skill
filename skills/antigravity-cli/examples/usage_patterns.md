@@ -1,6 +1,6 @@
-# agy CLI Usage Patterns (v1.5.12)
+# agy CLI Usage Patterns (v1.5.22)
 
-Runnable, copy-pasteable recipes for automating, scripting, and orchestrating Google's Antigravity CLI (`agy` v1.5.12). Host coding agents (Claude Code, Codex, OpenCode) should prefer ephemeral `--settings` overrides over `--dangerously-skip-permissions`.
+Runnable, copy-pasteable recipes for automating, scripting, and orchestrating Google's Antigravity CLI (`agy` v1.5.22). Host coding agents (Claude Code, Codex, OpenCode) should prefer ephemeral `--settings` overrides over `--dangerously-skip-permissions`.
 
 ## Contents
 
@@ -31,9 +31,10 @@ Runnable, copy-pasteable recipes for automating, scripting, and orchestrating Go
 - [Pattern 18: Screening Prompts with `PreInvocation` Hooks](#pattern-18-screening-prompts-with-preinvocation-hooks)
 - [Pattern 19: Loop-Safe `Stop` Hooks (`continuationActive`)](#pattern-19-loop-safe-stop-hooks-continuationactive)
 
-**Remote, ACP & Authentication**
+**Remote, ACP, Hygiene & Authentication**
 - [Pattern 20: Embedding `agy` via ACP, Cloud Remote Agents & Remote Control](#pattern-20-embedding-agy-via-acp-cloud-remote-agents--remote-control)
 - [Pattern 21: Direct Gemini API Key Authentication (`GEMINI_API_KEY`)](#pattern-21-direct-gemini-api-key-authentication-gemini_api_key)
+- [Pattern 22: Pruning & Compacting Saved Conversations (`agy conversations`)](#pattern-22-pruning--compacting-saved-conversations-agy-conversations)
 
 ---
 
@@ -81,10 +82,10 @@ if [ -z "$CONV_ID" ]; then
 fi
 jq -r '.response' /tmp/plan.json
 
-# Phase 2: Resume the same conversation and implement approved steps + tests
+# Phase 2: Resume the same conversation (-r / --conversation) and implement approved steps + tests
 "$AGY" --disable-slash-commands \
   --print="Implement Step 1 and Step 2 directly in the codebase and run pytest tests/test_auth.py." \
-  --conversation "$CONV_ID" \
+  -r "$CONV_ID" \
   --add-dir . \
   --mode accept-edits \
   --settings '{"toolPermission":"always-proceed","artifactReviewPolicy":"always-proceed"}' \
@@ -98,7 +99,7 @@ jq -r '{status, finished_reason, denied: (.denied_actions // [] | length), respo
 
 ## Pattern 3: Pre-Flight Quota Check & `GEMINI_API_KEY` Handling
 
-Check zero-turn `/usage` JSON before heavy runs. `remaining_fraction` is the share **left** (`1` = 100% left); `1970-01-01T00:00:00Z` means no reset window is active. Stay silent at `>= 0.20`, warn below `0.20`, and switch pools at `0`. When connected via `GEMINI_API_KEY`, `/usage` exits `2` because API keys have no account quota pools.
+Check zero-turn `agy usage --json` (`v1.5.22+`, or `agy -p "/usage" --output-format json` on older binaries) before heavy runs. `remaining_fraction` is the share **left** (`1` = 100% left); `1970-01-01T00:00:00Z` means no reset window is active. Stay silent at `>= 0.20`, warn below `0.20`, and switch pools at `0`. When connected via `GEMINI_API_KEY`, `agy usage` exits `2` because API keys have no account quota pools.
 
 ```bash
 #!/usr/bin/env bash
@@ -108,14 +109,14 @@ AGY=$(command -v agy || echo "$HOME/.local/bin/agy")
 TARGET_MODEL="${1:-}"
 
 if [ -n "${GEMINI_API_KEY:-}" ]; then
-  echo "GEMINI_API_KEY is set; skipping OAuth /usage quota check (billed in AI Studio)."
+  echo "GEMINI_API_KEY is set; skipping OAuth quota check (billed in AI Studio)."
   exit 0
 fi
 
 USAGE_JSON="/tmp/agy-usage.json"
 USAGE_ERR="/tmp/agy-usage.err"
 RC=0
-"$AGY" -p "/usage" --output-format json > "$USAGE_JSON" 2> "$USAGE_ERR" || RC=$?
+"$AGY" usage --json > "$USAGE_JSON" 2> "$USAGE_ERR" || RC=$?
 
 if [ "$RC" -eq 2 ]; then
   echo "No account quota pools available for current auth method (exit 2)."
@@ -229,7 +230,7 @@ agy --disable-slash-commands \
 
 ## Pattern 6: Enforcing Strict JSON Schemas (`--json-schema`)
 
-`--json-schema` requires `--output-format json` (or `stream-json`; otherwise exits `1`) and a root `"type": "object"` schema. In `--output-format json`, read the pre-parsed `.structured_output` object directly.
+`--json-schema` requires `--output-format json` (or `stream-json`; otherwise exits `1`) and accepts a JSON schema string, `.json` file path, or primitive type (`string`, `number`, `integer`, `boolean`; prefer a root `"type": "object"` schema for structured reviews). In `--output-format json`, read the pre-parsed `.structured_output` object directly.
 
 ```bash
 AGY=$(command -v agy || echo "$HOME/.local/bin/agy")
@@ -296,6 +297,7 @@ agy --disable-slash-commands \
   --output-format json
 
 # Zero-turn inspection commands (0 turns, 0 tokens, no saved conversation)
+agy usage --json
 agy -p "/config" --output-format json
 agy -p "/model" --output-format json
 agy -p "/skills" --output-format json
@@ -308,13 +310,13 @@ agy -p "/hooks" --output-format json
 
 ## Pattern 9: Discovering Models & Controlling Reasoning Effort
 
-Available models and effort ceilings depend on the sign-in method. Always check `agy models` first — an unavailable `--effort` fails fast with exit `1` and lists valid levels. `--effort max` is Claude-only and exits `1` on Gemini models.
+Available models and effort ceilings depend on the sign-in method. Always check `agy models` first — an unavailable `--effort` fails fast with exit `1` and lists valid levels. `--effort max` is Claude-only on built-in models (custom models via `customModels` / `gemini-api://...` also accept `xhigh` and `max` as of `v1.5.20`).
 
 ```bash
 # List exact <model>-<effort> slugs available to this account
 agy models
 
-# High-effort reasoning on Gemini 4 Neon (xhigh available on Google sign-in & GEMINI_API_KEY)
+# High-effort reasoning on Gemini 4 Neon (xhigh on Google sign-in, GEMINI_API_KEY, AGY_ADC_AUTH, enterprise gateway)
 agy --model gemini-4-neon --effort xhigh \
   --disable-slash-commands \
   --print="Verify lock-free ring buffer memory ordering in pkg/ring/ring.go." \
@@ -405,7 +407,7 @@ fi
 
 ## Pattern 12: Auto Mode for Hands-Off Refactors
 
-In Auto mode, file edits and safe commands proceed without prompts, irreversible actions ask, and sandbox-escape checks run on a fast reviewer model. Auto mode also honors `Non-Workspace Access` from `/config`.
+In Auto mode, workspace edits, outside-workspace reads (`v1.5.14`), outside-workspace VCS or additive edits (`v1.5.16`), and safe sandboxed commands proceed without prompts, while risky or irreversible actions ask and sandbox-escape checks run on a fast reviewer model. If the terminal sandbox is unavailable, `-p --mode auto` prints the exact reason in its fallback warning (`v1.5.19`).
 
 ```bash
 # Interactive Auto mode session
@@ -617,9 +619,11 @@ agy acp --login
 # Start stdio ACP server with per-session worker isolation and IDE MCP bridge
 agy acp --process-per-session --ide-mcp-port 9123 --add-dir /path/to/repo
 
-# Cloud Remote Agent session (pass --mode accept-edits so remote edits proceed without prompts)
+# Cloud Remote Agent sessions (default prompts on edits; supports accept-edits and plan modes)
 agy --remote-agent --project "backend-monorepo" --mode accept-edits \
   -i "Investigate flaky CI test in pkg/queue"
+agy --remote-agent --project "backend-monorepo" --mode plan \
+  -i "Design migration plan for pkg/queue"
 
 # Background Remote Control daemon lifecycle
 agy remote-control start --name "build-server-01"
@@ -631,7 +635,7 @@ agy remote-control stop
 
 ## Pattern 21: Direct Gemini API Key Authentication (`GEMINI_API_KEY`)
 
-Authenticate directly against the Gemini API without OAuth sign-in. Skip `/usage`, `/quota`, `/credits`, `--remote-agent`, and `--remote-control` (all exit `2` with `GEMINI_API_KEY`).
+Authenticate directly against the Gemini API without OAuth sign-in. Skip `agy usage`, `/usage`, `/quota`, `/credits`, `--remote-agent`, and `--remote-control` (all exit `2` with `GEMINI_API_KEY`).
 
 ```bash
 export GEMINI_API_KEY="AIzaSy-your-real-key"
@@ -644,4 +648,27 @@ agy --model gemini-4-neon --effort xhigh \
   --settings '{"modelProvider":"gemini","agentMode":"","toolPermission":"request-review","permissions":{"allow":[]}}' \
   --output-format json \
   --print-timeout 5m
+```
+
+---
+
+## Pattern 22: Pruning & Compacting Saved Conversations (`agy conversations`)
+
+Since `v1.5.15`, `agy` keeps all saved conversations under `~/.gemini/antigravity-cli/conversations` indefinitely instead of pruning past 500. External agent harnesses and CI runners should periodically clean or compact idle sessions (artifacts and active sessions are always preserved; non-interactive shells require `--dry-run` or `--yes`).
+
+```bash
+# Inspect disk usage (read-only; shows active vs idle and pre-compact backup totals)
+agy conversations list --sort size --limit 20
+
+# Preview and delete conversations older than 30 days while keeping the 20 most recent
+agy conversations clean --older-than 30d --keep-recent 20 --dry-run
+agy conversations clean --older-than 30d --keep-recent 20 --yes
+
+# Compact idle conversations >= 10 MB (keeps restorable originals in conversations_precompact/)
+agy conversations compact --dry-run
+agy conversations compact --yes
+
+# Restore one conversation from backup, or delete backups once verified to reclaim space
+agy conversations compact --undo <conversation-id> --yes
+agy conversations compact --delete-backups --yes
 ```

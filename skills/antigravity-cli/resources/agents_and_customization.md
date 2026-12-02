@@ -1,4 +1,4 @@
-# `agy` Custom Agents, Workflows, Swarms & Customization (v1.5.12)
+# `agy` Custom Agents, Workflows, Swarms & Customization (v1.5.22)
 
 Reference for custom Markdown agents, dynamic Python workflows (`run_workflow`), multi-agent swarms, customization manifests, plugin authoring/validation, lifecycle hooks (`hooks.json`), and skill metadata.
 
@@ -86,6 +86,7 @@ You are a Staff Software Engineer. Focus on high-throughput architecture, clean 
 
 - **`workspace` values**: `"inherit"` (shared workspace, best for readers), `"share"` (separate working copy sharing the repo), or `"branch"` (isolated clone for parallel editors).
 - **`model` tiers**: `"inherit"` (default), `"flash_lite"`, `"flash"`, or `"pro"`.
+- **Top-level `return`**: Scripts can end with a top-level `return <value>` statement to return the workflow's final result directly (`v1.5.14+`).
 - **Example**:
   ```python
   phase("Discover")
@@ -108,10 +109,10 @@ You are a Staff Software Engineer. Focus on high-throughput architecture, clean 
 
 ## Multi-Agent Swarms & Teamwork
 
-- **`/swarm <task>` *(Preview & Quota Heavy)***: Turns the current session into a coordinator that spawns parallel worker agents collaborating over a shared message board (`swarm`, `post_message`, `read_board`, `swarm_wait`).
+- **`/swarm <task>` *(Preview & Quota Heavy)***: Turns the current session into a coordinator that spawns parallel worker agents collaborating over a shared message board (`swarm`, `post_message`, `read_board`, `swarm_wait`). Agents never auto-start a swarm unless you explicitly invoke `/swarm` (`v1.5.13`).
   - **Worker sizing & sharding**: Pass `n` (homogeneous copies) or `tasks` (per-worker slices) to `swarm{action:"add"}` to spawn `<name>-1`..`<name>-<k>` in one call.
   - **Context & workspace isolation**: Pass `fork: "<member>"` (or `"coordinator"`) to branch from warm context; pass `workspace: "share"` or `"branch"` for parallel editors (commit/land work before `kill`, which permanently deletes the workspace).
-  - **Channels**: Large swarms can split board traffic into channels (`swarm{action:"channel", op:"create|subscribe|unsubscribe|list|archive"}`) and address whole areas with `@#channel` while keeping `main` for cross-area decisions.
+  - **Channels & board paging**: Large swarms can split board traffic into channels (`swarm{action:"channel", op:"create|subscribe|unsubscribe|list|archive"}`) and address whole areas with `@#channel` while keeping `main` for cross-area decisions. `read_board` trims pages to the 10 KB cap without skipping unseen `@mentions` (`v1.5.21`), and board wakeup notifications are attributed to `"system"` (`v1.5.16`).
   - **Quota & stalls**: Workers pause on quota errors instead of looping; switch a waiting worker's model in place via `swarm{action:"model", name, model}` without losing conversation history. Optional `monitor` and `narrator` workers watch for stalls and maintain the UI overview.
   - **Headless / Remote Control caveat**: `/swarm board` (`Alt+S`) is interactive-TUI only and cannot open in `-p` runs or Remote Control.
 - **`/teamwork` Run Isolation**: Each `/teamwork` run stores state in its own directory under `<appDataDir>` rather than `.agents/teamwork/`, preventing concurrent workspace runs from colliding.
@@ -121,7 +122,7 @@ You are a Staff Software Engineer. Focus on high-throughput architecture, clean 
 ## Customization Discovery, Rules & Manifests
 
 - **Dedicated Rule Budget**: Always-on and global rules (`GEMINI.md`, `AGENTS.md`, `.agents/rules/*.md`) have a **24,000-byte per-file cap** (truncated on line boundaries) and a dedicated **20,000-token aggregate budget** so rules never evict skills, workflows, subagents, or MCP tools. Over-budget rules are demoted to file path pointers for on-demand reading.
-- **Hierarchical `.agents/` Loading**: Manifests (`skills.json`, `plugins.json`, `rules.json`, `agents.json`) merge from every `.agents/` directory between the working directory and the repository root.
+- **Hierarchical `.agents/` & `.agent/` Loading**: Manifests (`skills.json`, `plugins.json`, `rules.json`, `agents.json`) merge from every `.agents/` directory between the working directory and the repository root; repo-relative paths inside singular `.agent/` manifests resolve from the repository root matching `.agents/` (`v1.5.21`).
 - **One-Level Directory Scanning**: Directory entries in manifests scan only direct children unless nested sub-items are listed in `include_only`:
   ```json
   {
@@ -140,7 +141,7 @@ You are a Staff Software Engineer. Focus on high-throughput architecture, clean 
 
 ## Plugins: Authoring, Import & Validation
 
-- **Manifest & Layout**: Place `plugin.json` at the plugin root (or `.antigravity-plugin/plugin.json` / `.gemini-plugin/plugin.json`). Put skills in `skills/<skill>/SKILL.md`, agents in `agents/<agent>.md` (or root `agents.json`), rules in `rules/AGENTS.md` (not root `AGENTS.md`), MCP servers in `mcp_config.json`, binaries in `bin/`, and persistent data in `PLUGIN_DATA`.
+- **Manifest & Layout**: Place `plugin.json` at the plugin root (or `.antigravity-plugin/plugin.json` / `.gemini-plugin/plugin.json`). Put skills in `skills/<skill>/SKILL.md`, agents in `agents/<agent>.md` (or root `agents.json`), rules in `rules/AGENTS.md` (not root `AGENTS.md`), MCP servers in `mcp_config.json` (or `mcp.json` when `plugin.json` declares an Agent Plugins `$schema`, `v1.5.14`), binaries in `bin/`, and persistent data in `PLUGIN_DATA`.
 - **Native Plugin `hooks.json` Path**: Native plugins **must** place `hooks.json` directly at the plugin root (`<plugin_dir>/hooks.json`). `hooks/hooks.json` is only staged automatically when importing Claude Code or Gemini CLI extensions.
 - **Sidecar Paths & Optional Auth**: `sidecar.json` supports `${HOME}` in `workspaceUris`/`accessGrants`; `auth.json` supports `"optional": true` on API key providers for free-tier unauthenticated use.
 - **Pre-Install & CI Validation (`agy plugin validate [target] [--strict] [--json]`)**:
@@ -148,7 +149,7 @@ You are a Staff Software Engineer. Focus on high-throughput architecture, clean 
   - Validates `name` (kebab-case), `category`, `author`/`homepage`/`repository`, `logo`/`iconUri`, skills (including folder-name fallback), agents, rules, `hooks.json`, sidecars, context providers, and `extensions["com.google.antigravity"]`. Handles UTF-8 BOM in `plugin.json` and `hooks.json`.
   - Emits JSON findings under `.findings[]`. Warns if hook commands reference `${PLUGIN_ROOT}` / `$PLUGIN_ROOT` instead of relative paths (fails only with `--strict`).
 - **Claude & Gemini Import (`agy plugin import claude|gemini`)**: Converts Claude Code marketplace plugins, remote HTTP MCPs, `.mcp.json`, manifest `"skills"` arrays, `commands/` into named skills, and `PreToolUse`/`PostToolUse`/`Stop`/`SessionStart` hooks (mapping tool matchers such as `Bash` -> `run_command`, 60s default timeout).
-- **Atomic Installs & Enterprise Controls**: Installs swap atomically with rollback on failure and reject symlinks escaping the plugin, FIFOs, and device files. When managed admin settings set `pluginControls.pluginsDisabled: true`, plugin MCP servers/processes cannot start before sign-in completes and running plugin processes stop immediately if disabled mid-session.
+- **Atomic Installs & Enterprise Controls**: Installs swap atomically with rollback on failure, work with `GEMINI_API_KEY` for `<plugin>@<marketplace>` installs (`v1.5.14`), and reject symlinks escaping the plugin, FIFOs, and device files. When managed admin settings set `pluginControls.pluginsDisabled: true`, built-in plugins stay enabled (`v1.5.16`) while installed, workspace, and marketplace plugins are blocked pre-login and running plugin processes stop immediately if disabled mid-session.
 
 ---
 
@@ -159,7 +160,7 @@ Hooks intercept the agent lifecycle in `.agents/hooks.json`, `~/.gemini/config/h
 **Important JSON conventions (protojson):**
 - Every top-level key in `hooks.json` is a **named hook group** (e.g., `"prompt-guard"`, `"test-gate"`), not a bare event name.
 - All stdin/stdout JSON keys use **camelCase** (`conversationId`, `hookEventName`, `lastUserInput`, `continuationActive`, `toolCall.id`).
-- Hook commands run synchronously (`sh -c` on Unix, `cmd /c` on Windows; default timeout 30s) with the directory containing `hooks.json` as their working directory. Plugin hooks also receive `PLUGIN_ROOT` and `PLUGIN_DATA` environment variables.
+- Hook commands run synchronously (`sh -c` on Unix, `cmd /c` on Windows; default timeout 30s) with the directory containing `hooks.json` as their working directory. On Linux/macOS, timing out or canceling a hook terminates its entire process group (`v1.5.14`). Plugin hooks also receive `PLUGIN_ROOT` and `PLUGIN_DATA` environment variables.
 
 ### Structure & Event Types
 
@@ -196,7 +197,8 @@ Hooks intercept the agent lifecycle in `.agents/hooks.json`, `~/.gemini/config/h
    - `overwrite` performs a shallow top-level merge into tool call arguments before execution.
    - **Admin precedence**: `PreToolUse` returning `"allow"` cannot bypass organization admin-enforced review policies for unsandboxed commands or out-of-workspace file access.
 2. **`PostToolUse`**:
-   - Stdin adds matching `toolCall` (`id` matches `PreToolUse`), `stepIdx`, and optional `error`. Stdout: `{}`.
+   - Stdin adds matching `toolCall` (`id` matches `PreToolUse`), `stepIdx`, and optional `error`.
+   - Stdout: `{}` or `{"overwriteResult": ...}` (`v1.5.21`) to replace or redact tool output before the model sees it (Agent Plugins `PostToolUse` hooks returning `additional_context` also take effect as of `v1.5.21`).
 3. **`SessionStart` / `PreInvocation` / `PostInvocation`**:
    - To block a prompt before calling the model in `PreInvocation` (causing `-p` to exit `1`), nest `errorMessage` inside `injectSteps` and set `terminationBehavior: "terminate"`:
      ```json
@@ -221,6 +223,8 @@ Hooks intercept the agent lifecycle in `.agents/hooks.json`, `~/.gemini/config/h
 
 ## Skill Metadata & Live Reload
 
+- **Cross-Tool Global Discovery (`v1.5.16`)**: User-global skills auto-discover from both `~/.gemini/config/skills/` and `~/.agents/skills/` (`~/.gemini` wins on name collisions), so cross-tool Agent Skills work automatically in `/skills`, `/` autocomplete, and agent turns.
+- **Versioned Skill Directories (`v1.5.21`)**: For `<package>/<version>/SKILL.md` layouts, `agy` loads only one version (`stable`, or the highest SemVer version) instead of every version subfolder.
 - **Folder-Name Fallback**: If a skill's `SKILL.md` omits `name` in frontmatter, `agy` names it after its parent directory instead of colliding as `SKILL`.
 - **Visual Branding**: Add `metadata.icon` (e.g., `icon: 🛡️`) in `SKILL.md` frontmatter.
 - **Silent Skills**: Set `disable-slash-command: true` to keep a skill model-invocable without listing it in the `/` menu.

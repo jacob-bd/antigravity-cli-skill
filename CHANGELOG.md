@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.22] - 2026-12-02
+
+### Added
+- `agy` v1.5.13–v1.5.22 coverage across `SKILL.md`, all resource guides, and usage patterns:
+  - **First-class `agy usage` subcommand (`v1.5.22`)**: Promoted `agy usage --json` (and `--output-format text|json|stream-json`) as the primary zero-turn pre-flight quota check for external host agents and harnesses, retaining `agy -p "/usage" --output-format json` as backward-compatible fallback for older binaries.
+  - **Saved conversation lifecycle (`agy conversations`, `v1.5.19`–`v1.5.20`)**: Documented `agy conversations list`, `clean`, and `compact` (including `--dry-run`, `--yes`, `--undo`, `--delete-backups`, and Pattern 22) because `agy` v1.5.15+ no longer prunes saved conversations past 500 at startup.
+  - **Resume aliases & fail-fast headless safety (`v1.5.16`, `v1.5.20`)**: Added `-r` / `--resume` aliases for `--conversation` and documented that unknown conversation IDs now fail fast with a non-zero exit in `-p` and `--input-format stream-json` instead of silently starting a new conversation.
+  - **Models, Effort & Orchestrator (`v1.5.13`–`v1.5.20`)**: Gemini 4 Neon (`low`–`xhigh`) via `AGY_ADC_AUTH` and enterprise gateways (`v1.5.13`); custom models (`customModels` / `gemini-api://...`) accepting `xhigh` and `max` effort (`v1.5.20`); consumer Orchestrator `Planner` + `Executor` model/effort selection (`orchestrator` key, default `high`, identical model+effort running single-agent directly, `v1.5.14`–`v1.5.17`); fast fail on empty Gemini Enterprise prepaid wallets (`v1.5.17`).
+  - **Headless reliability, Auto mode & `proceed-in-sandbox` (`v1.5.13`–`v1.5.21`)**: Added `toolPermission: "proceed-in-sandbox"`, `AGY_CLI_AUTO_COMPACT_OVERRIDE` (`700000`, `800K`, `0.5M`, `80%`, `v1.5.15`), Auto mode outside-workspace reads (`v1.5.14`) and VCS/additive edits (`v1.5.16`), `-p --mode auto` sandbox-unavailable fallback reason (`v1.5.19`), `file:///` URI permission resolution (`v1.5.18`), >1h OAuth auto-refresh and `503` streaming-continuation resume (`v1.5.17`), quiet background-task self-resume (`v1.5.19`), macOS SSH Keychain reuse (`v1.5.16`), and `stream-json` text-block array / unrecognized-event / `control_request` semantics.
+  - **Customizations, Hooks & ACP (`v1.5.13`–`v1.5.21`)**: User-global `~/.agents/skills/` discovery (`v1.5.16`), versioned skill directories loading `stable` or highest SemVer (`v1.5.21`), singular `.agent/` manifest repo-root path resolution (`v1.5.21`), `PostToolUse` `overwriteResult` and Agent Plugins `additional_context` (`v1.5.21`), hook process-group termination on timeout/cancel (`v1.5.14`), `run_workflow` top-level `return` (`v1.5.14`), `pluginControls.pluginsDisabled` keeping built-in plugins enabled (`v1.5.16`), and `agy acp` upgrades (project-dir shell execution, unsaved editor files, silent retries, full `session/load` replay, non-daemon background task turns, forwarded subagent prompts, MCP/file-read tool outputs, and `-32002` rejection of unknown/other-app sessions).
+  - **Interactive TUI & Remote Control (`v1.5.13`–`v1.5.21`)**: `/thinking [on|off]` (`showThinking`), transcript mode (`Esc` `Esc` + chat-only rewind `r`), `/diff` mouse support, altscreen prompt-box mouse selection, column-aware Markdown table copy, clickable `↓ N lines` pill, live `update_steps` checklist, `/swarm board` live `Overview`, `--remote-agent` `plan` mode, `/config` nested sub-pages, `/rename` before first message, and Remote Control picker/RTL/mid-turn model updates.
+
+### Changed
+- Updated `README.md` installation table and `npx skills` note to reflect `agy` v1.5.16+ native discovery of user-global `~/.agents/skills/`.
+- Updated `--json-schema` docs to note primitive type names (`string`, `number`, `integer`, `boolean`) are accepted in addition to object schemas and `.json` file paths.
+- Bumped skill metadata and all documentation headers from `1.5.12` to `1.5.22` while keeping `skills/antigravity-cli/SKILL.md` compact (~13 KB, well below `agy`'s 24 KB limit).
+
 ## [1.5.12] - 2026-11-19
 
 ### Added

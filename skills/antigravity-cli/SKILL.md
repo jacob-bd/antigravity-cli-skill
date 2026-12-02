@@ -2,14 +2,14 @@
 name: antigravity-cli
 description: "Use when an AI agent or user invokes Google's Antigravity CLI (agy), delegates plan reviews, code reviews, second-opinion audits, or coding tasks to agy or Gemini, checks agy quota or models, configures agy MCP servers, plugins, hooks, or custom agents, migrates from Gemini CLI, or automates agy in scripts, CI/CD, ACP editors, run_workflow, or swarms."
 metadata:
-  version: "1.5.12"
+  version: "1.5.22"
   author: jacob-bd
 ---
-<!-- Version: 1.5.12 -->
+<!-- Version: 1.5.22 -->
 
 # Antigravity CLI (`agy`) Skill
 
-Targets `agy` **v1.5.12** (`~/.local/bin/agy`; override: `ANTIGRAVITY_CLI_ALIAS`). Shares the Go harness with Antigravity IDE (embedded `ripgrep`, zero npm deps). Run `agy --version` to verify (auto-updates).
+Targets `agy` **v1.5.22** (`~/.local/bin/agy`; override: `ANTIGRAVITY_CLI_ALIAS`). Shares the Go harness with Antigravity IDE (embedded `ripgrep`, zero npm deps). Run `agy --version` to verify (auto-updates).
 
 ## Host-Agent Execution Contract (Codex, Claude Code, OpenCode)
 
@@ -17,12 +17,12 @@ Targets `agy` **v1.5.12** (`~/.local/bin/agy`; override: `ANTIGRAVITY_CLI_ALIAS`
 ```bash
 AGY=$(command -v agy || echo "$HOME/.local/bin/agy")
 ```
-`agy` needs write access to `~/.gemini/antigravity-cli/`, outbound API network, and auth/keychain access. Escalate `agy` calls out of any outer host sandbox (Codex Seatbelt / Landlock); never nest `agy --sandbox`.
+`agy` needs write access to `~/.gemini/antigravity-cli/`, outbound API network, and auth/keychain access (on macOS over SSH, `agy` reuses an unlocked login Keychain automatically). Escalate `agy` calls out of any outer host sandbox (Codex Seatbelt / Landlock); never nest `agy --sandbox`.
 
 ### 2. Pre-Flight Quota Check (0 Turns, 0 Tokens)
-Skip `/usage` under `GEMINI_API_KEY` (API-key auth has no account quota; `/usage`, `/quota`, `/credits` exit `2`). Never probe `"/credits"` unconditionally (exits `1` without AI credits).
+Skip quota checks under `GEMINI_API_KEY` (API-key auth has no account quota; `agy usage`, `/usage`, `/quota`, `/credits` exit `2`). Never probe `"/credits"` unconditionally (exits `1` without AI credits).
 ```bash
-"$AGY" -p "/usage" --output-format json
+"$AGY" usage --json          # v1.5.22+ (fallback on older versions: "$AGY" -p "/usage" --output-format json)
 ```
 Read `.command.data.groups[].buckets[]` (`id`, `name`, `remaining_fraction`, `reset_time`). `remaining_fraction` is share **left** (`1` = 100% left, `0` = used up). Gemini Pro, Gemini Flash, and Claude/GPT use separate pools (`groups[].description`).
 
@@ -36,9 +36,9 @@ Read `.command.data.groups[].buckets[]` (`id`, `name`, `remaining_fraction`, `re
 
 ### 3. Pick Model & Effort
 Run `"$AGY" models` for live `<model>-<effort>` slugs on *this* account (rejects `--output-format`):
-- **Gemini 4 Neon**: up to `xhigh` on Google sign-in and `GEMINI_API_KEY`.
+- **Gemini 4 Neon**: up to `xhigh` on Google sign-in, `GEMINI_API_KEY`, `AGY_ADC_AUTH`, and enterprise model gateways.
 - **Gemini 4 Carbon / Hydrogen / Argon**: `high` max on Google sign-in; Hydrogen offers `xhigh` with `GEMINI_API_KEY`, `AGY_ADC_AUTH`, or enterprise gateway.
-- **Orchestrator & Claude**: `gemini-pro-orchestrator` where enabled (Enterprise / `AGY_ADC_AUTH` / Google sign-in); `max` effort is Claude-only. Unavailable `--effort` fails fast (exit `1`, 0 turns) with `(available: ...)`.
+- **Orchestrator, Claude & Custom Models**: `gemini-pro-orchestrator` where enabled (configurable `orchestrator` planner/executor in `--settings`, default effort `high`); `max` effort is Claude-only on built-in models (custom `customModels` / `gemini-api://` entries also accept `xhigh` and `max`). Unavailable `--effort` fails fast (exit `1`, 0 turns) with `(available: ...)`.
 
 ### 4. Select Flags & Run a Verified Recipe
 Always pass `--add-dir .` (`cd` alone does not scope workspace) and set `--mode` or `--settings` explicitly (unconfigured sessions default to `auto` where available). Ephemeral `--settings '<json>'` overrides **only** specified keys — bare `{"agentMode":""}` inherits saved `"toolPermission":"always-proceed"` and allows writes, while `"toolPermission":"strict"` blocks even `read_file` in `-p`.
@@ -71,10 +71,11 @@ Always pass `--add-dir .` (`cd` alone does not scope workspace) and set `--mode`
   --output-format json --print-timeout 10m > out.json 2> err.log
 ```
 
-**Prompt & timeout rules:**
+**Prompt, timeout & session-hygiene rules:**
 - Pass `--disable-slash-commands` for arbitrary/path-prefixed prompts (omit only for `/<skill>` or `/usage`). Use `--print="..."` (or argv array) for programmatic/dash-prefixed prompts.
 - **Never pipe `git diff | agy -p "..."`**: `-p` ignores stdin and drops piped data. Let `agy` read files/git natively or pass files via `--add-dir`.
-- Set `--print-timeout 8m`–`15m` (`0s` waits forever, including background tasks) and size host timeouts `+60s` above it (`agy` retries rate limits up to 4m and silent thinking up to 10m).
+- Set `--print-timeout 8m`–`15m` (`0s` waits forever, including background tasks) and size host timeouts `+60s` above it (`agy` retries rate limits up to 4m, silent thinking up to 10m, and refreshes OAuth tokens on >1h turns). For very long runs, tune compaction with `AGY_CLI_AUTO_COMPACT_OVERRIDE` (`800K` or `80%`).
+- **Disk hygiene for frequent harness runs**: Since `v1.5.15`, `agy` keeps all saved conversations indefinitely (no 500-session auto-prune). Periodically run `agy conversations clean --older-than 30d --yes` or `agy conversations compact --yes` (preview with `--dry-run`).
 
 ### 5. `--dangerously-skip-permissions` Guardrail
 Pass `--dangerously-skip-permissions` **ONLY** when the user explicitly names that flag. It triggers host approval prompts in Codex/Claude Code and cannot bypass protected-command denylists or Enterprise admin policies. On denial, add only that rule to `--settings '{"permissions":{"allow":[...]}}'` and retry.
@@ -82,7 +83,7 @@ Pass `--dangerously-skip-permissions` **ONLY** when the user explicitly names th
 ### 6. Mandatory Completion & Denial Check
 Check exit code and `[ -s out.json ]` **before** parsing JSON (non-zero exits may leave stdout empty). Never treat exit `0` alone as success:
 - Inspect `.status`, `.response` (or `.structured_output` with `--json-schema` + `--output-format json`), `.finished_reason` (`print_timeout`, `interrupted`, `error`; omitted when clean), `.denied_actions[]`, and `.conversation_id`.
-- On `print_timeout`, recover via `--conversation <id>` ("Stop exploring; summarize collected findings without tools"). On non-empty `denied_actions`, add the needed `permissions.allow` rule (with `"toolPermission":"request-review"`) and retry.
+- On `print_timeout`, recover via `-r <id>` / `--conversation <id>` ("Stop exploring; summarize collected findings without tools"). Unknown IDs fail fast (non-zero) instead of starting a new session. On non-empty `denied_actions`, add the needed `permissions.allow` rule (with `"toolPermission":"request-review"`) and retry.
 
 ## Core Headless Flags & Exit Codes
 
@@ -94,18 +95,18 @@ Check exit code and `[ -s out.json ]` **before** parsing JSON (non-zero exits ma
 | `--model` / `--effort` | Slug from `agy models`; effort `low`, `medium`, `high`, `xhigh`, `max`. |
 | `--add-dir <path>` | Add directory to workspace scope (repeatable; always pass). |
 | `--output-format` / `--input-format` | Output: `text`, `json`, `stream-json`. Input: `text`, `stream-json`. |
-| `--json-schema <json\|path>` | Structured output (`"type":"object"` root; pair with `json`, read `.structured_output`). |
+| `--json-schema <json\|path>` | Structured output (object schema or primitive; pair with `json`, read `.structured_output`). |
 | `--print-timeout <dur>` | Print deadline (`0s` = unlimited, waits for background tasks). |
 | `--disable-slash-commands` | Treat leading `/` prompts as literal text in `-p`. |
-| `--conversation <id>` / `-c` | Resume conversation by ID or continue latest in workspace. |
+| `-r`, `--resume`, `--conversation <id>` / `-c` | Resume conversation by ID (unknown ID exits non-zero) or continue latest in workspace. |
 | `--agent <name>` | Custom Markdown or built-in agent (unknown exits `1` in `-p`). |
 
-Run `agy --help` / `agy <subcmd> --help` or see [resources/cheat_sheet.md](resources/cheat_sheet.md) for all flags, subcommands, `--settings` enums, sandbox/auto rules, env vars, and Gemini CLI migration.
+Run `agy --help` / `agy <subcmd> --help` or see [resources/cheat_sheet.md](resources/cheat_sheet.md) for all flags, subcommands (`usage`, `conversations`, `acp`, `mcp`, `plugin`), `--settings` enums, sandbox/auto rules, env vars, and Gemini CLI migration.
 
-- **Exit `0`**: Success, mid-turn `--print-timeout` partial output (check `.finished_reason`), or headless denial (check `.denied_actions`).
-- **Exit `1`**: Invalid flags/settings/schema, unavailable `--effort`, unknown `--agent`, `/credits` without credits, `PreInvocation` hook block, or host sandbox blocking `~/.gemini/antigravity-cli/`.
-- **Exit `2`**: Flag conflict (`-p` + `-i`, bare `-p --<flag>`, bad `--input-format`/`--print-timeout`), interactive-only `/clear` in `-p`, or `GEMINI_API_KEY` with `/usage`, `/quota`, `/credits`, `--remote-control`, `--remote-agent`.
-- **Exit `3`**: Fatal API/model error (`AGY_ERROR: {...}` on stderr) or `--print-timeout` killing active background tasks.
+- **Exit `0`**: Success (including retried requests), mid-turn `--print-timeout` partial output (check `.finished_reason`), or headless denial (check `.denied_actions`).
+- **Exit `1`**: Invalid flags/settings/schema, unknown `--conversation` / `-r` ID, unavailable `--effort`, unknown `--agent`, `/credits` without credits, `PreInvocation` hook block, or host sandbox blocking `~/.gemini/antigravity-cli/`.
+- **Exit `2`**: Flag conflict (`-p` + `-i`, bare `-p --<flag>`, bad `--input-format`/`--print-timeout`), interactive-only `/clear` in `-p`, or `GEMINI_API_KEY` with `agy usage`, `/usage`, `/quota`, `/credits`, `--remote-control`, `--remote-agent`.
+- **Exit `3`**: Fatal API/model error (`AGY_ERROR: {...}` on stderr, including empty Enterprise prepaid wallet) or `--print-timeout` killing active background tasks.
 
 ## Delegate to `agy` vs. Keep Locally
 - **Delegate to `agy`**: Independent cross-model plan/code/security reviews, large-context or PDF/multimodal analysis, isolated worktree edits, and parallel `run_workflow` fan-out.
@@ -114,9 +115,9 @@ Run `agy --help` / `agy <subcmd> --help` or see [resources/cheat_sheet.md](resou
 
 ## Where to Go Next
 - **Deep delegation, `stream-json`, `git worktree` coding, parallel fan-out, Python wrapper**: [resources/delegation_playbook.md](resources/delegation_playbook.md)
-- **All CLI flags, subcommands (`acp`, `mcp`, `plugin`), `--settings` schema, sandbox/auto, env vars, Gemini migration**: [resources/cheat_sheet.md](resources/cheat_sheet.md)
-- **Custom agents, swarms, `run_workflow`, plugin authoring, hooks, skill metadata**: [resources/agents_and_customization.md](resources/agents_and_customization.md)
-- **Interactive TUI, Vim mode, `/swarm board`, `/projects`, `/diff`, `/compact`, `/btw`, OSC 7501**: [resources/tui_reference.md](resources/tui_reference.md)
+- **All CLI flags, subcommands (`usage`, `conversations`, `acp`, `mcp`, `plugin`), `--settings` schema, sandbox/auto, env vars, Gemini migration**: [resources/cheat_sheet.md](resources/cheat_sheet.md)
+- **Custom agents, swarms, `run_workflow`, plugin authoring, hooks (`overwriteResult`), skill discovery**: [resources/agents_and_customization.md](resources/agents_and_customization.md)
+- **Interactive TUI, Vim mode, `/thinking`, transcript mode, `/swarm board`, `/projects`, `/diff`, OSC 7501**: [resources/tui_reference.md](resources/tui_reference.md)
 - **Categorized runnable automation recipes**: [examples/usage_patterns.md](examples/usage_patterns.md)
 
 ## Troubleshooting
@@ -126,6 +127,7 @@ Run `agy --help` / `agy <subcmd> --help` or see [resources/cheat_sheet.md](resou
 - **`command(git ...)` denied when allowlisted**: `cd` into target repo first and use `"toolPermission":"request-review"` (not `"strict"`).
 - **Review asks to approve a plan**: Passed `--mode plan`; use `--settings '{"agentMode":"","toolPermission":"request-review","permissions":{"allow":[]}}'`.
 - **Exit `2` (`-p took "--..." as its prompt`)**: Omit `-p` (or pass `-p ""`) with `--input-format stream-json`.
-- **Exit `2` on `/usage`, `/quota`, `/credits`, `--remote-control`, `--remote-agent`**: Active `GEMINI_API_KEY` disables these; skip `/usage` under API-key auth.
-- **Exit `1` (`has no "<level>" effort`)**: Effort unsupported for model/sign-in (`max` is Claude-only); pick a slug from `agy models`.
-- **Exit `3`**: Parse `sed -n 's/^AGY_ERROR:[[:space:]]*//p' err.log | jq .`; switch `--model` pool only if `/usage` shows `remaining_fraction == 0`.
+- **Exit `2` on `agy usage`, `/usage`, `/quota`, `/credits`, `--remote-control`, `--remote-agent`**: Active `GEMINI_API_KEY` disables these; skip quota checks under API-key auth.
+- **Exit `1` (`conversation "<id>" not found`)**: Headless `-r`/`--conversation` fails fast on invalid IDs (`v1.5.20+`); verify IDs with `agy conversations list`.
+- **Exit `1` (`has no "<level>" effort`)**: Effort unsupported for model/sign-in (`max` is Claude-only on built-in models); pick a slug from `agy models`.
+- **Exit `3`**: Parse `sed -n 's/^AGY_ERROR:[[:space:]]*//p' err.log | jq .`; switch `--model` pool only if `agy usage --json` shows `remaining_fraction == 0` (empty Enterprise prepaid wallets stop immediately).

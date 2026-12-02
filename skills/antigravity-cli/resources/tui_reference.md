@@ -1,6 +1,6 @@
-# `agy` Interactive Interface (TUI) & Remote Control Reference (v1.5.12)
+# `agy` Interactive Interface (TUI) & Remote Control Reference (v1.5.22)
 
-Reference for interactive TUI editing, slash commands, altscreen controls, `/swarm board`, `--remote-agent` sessions, Remote Control browser view, and OSC 7501 status reporting.
+Reference for interactive TUI editing, slash commands, altscreen controls, `/thinking`, transcript mode, `/swarm board`, `--remote-agent` sessions, Remote Control browser view, and OSC 7501 status reporting.
 
 ## Contents
 
@@ -19,10 +19,10 @@ Reference for interactive TUI editing, slash commands, altscreen controls, `/swa
 ## Modal Vim Editing
 
 Enable in `/settings` under `Editor Mode` -> `Vim`:
-- **Modes**: Normal, Insert, Visual, Visual Line (active mode badge appears in the status line).
-- **Motions & Counts**: Numeric counts work across operators, motions, and text objects (`3dw`, `2d3w`, `3dd`, `3x`, `[count]G`, `2di(`), plus `r<space>`, `f<space>`, `df<space>`, and full Unicode/emoji handling.
+- **Modes**: Normal, Insert, Visual, Visual Line (active mode badge appears in the status line). Mouse selections outside Insert mode in altscreen enter characterwise Visual mode (`v1.5.17`).
+- **Motions & Counts**: Numeric counts work across operators, motions, and text objects (`3dw`, `2d3w`, `3dd`, `3x`, `[count]G`, `2di(`), plus `r<space>`, `f<space>`, `df<space>`, and grapheme-cluster-safe Unicode/ZWJ emoji handling across `p`, `f`/`F`/`t`/`T`, and Visual/inclusive operators (`v1.5.21`).
 - **Vim-Accurate Undo/Redo**: `u` undoes one command at a time (no time-based grouping); changes entering Insert mode (`cw`, `o`) undo together with everything typed before `Esc`; undoing or redoing an operator (`dd`, `diw`) places the cursor at the start of the changed text.
-- **Submission**: Submit from Normal mode with `Ctrl+S` or `Ctrl+Enter`. Enable `Insert First` to start in Insert mode where `Enter` submits and `Shift+Enter` / `Ctrl+J` inserts newlines.
+- **Submission & Shell Mode**: Submit from Normal mode with `Ctrl+S` or `Ctrl+Enter`. Enable `Insert First` to start in Insert mode where `Enter` submits and `Shift+Enter` / `Ctrl+J` inserts newlines. `Enter` executes `!` shell commands directly in Vim mode (`v1.5.13`).
 - **Custom Keybindings**: Configure `vim.*` scopes in `keybindings.json`.
 
 ---
@@ -31,20 +31,22 @@ Enable in `/settings` under `Editor Mode` -> `Vim`:
 
 - **Switch Default Model**: `/model <name>` (base names work without `--effort`; picker supports live fuzzy search).
 - **One-Shot Model Turn**: `/model <name> <prompt>` runs a single turn on `<name>` and automatically reverts to the session default on the next turn (queued prompts wait until their turn starts before switching).
-- **Orchestrator Planner Selector**: When multiple Orchestrator planners (such as Carbon and Argon) are available, `/model` displays a single `Orchestrator` row with a `Planner` choice switched via `←`/`→` or `Tab` (`--model` and saved settings still use full names).
+- **Orchestrator Planner & Executor Selector**: On consumer plans in local sessions (`v1.5.14`–`v1.5.17`), the single `Orchestrator` row in `/model` lets you pick both `Planner` and `Executor` models and each one's thinking `Effort` (`Tab` / `Shift+Tab` moves between fields, `←`/`→` changes values; default effort `high`; picking the same model and effort for both runs single-agent directly; saved under `"orchestrator"` in `settings.json` / `--settings`).
 - **Effort & Modes**: `/effort <level>` adjusts reasoning effort (`low`–`max`, depending on model/account). `Shift+Tab` cycles execution modes.
 
 ---
 
 ## Settings, Rendering & Altscreen
 
-- **Fast `/config` Navigation**: Press `←` / `→` on a highlighted setting to cycle and save immediately.
+- **Fast `/config` Navigation**: Press `←` / `→` on a highlighted setting to cycle and save immediately. Multi-setting groups (`Editor Mode`, `Voice`) collapse into summary rows that open `Settings › <Group>` sub-pages (`Enter`/`→`, `Esc` back), while root search searches nested settings directly (`v1.5.20`).
 - **Full Screen (`altscreen`) Rendering Mode** (setting key `altScreenMode`):
-  - **Click-to-Expand & Hover**: Click tool groups, thoughts, attached images, or multi-line command output to expand/collapse individually (instead of `Ctrl+O`); expandable targets and pinned prompts highlight on hover.
-  - **Scroll Position Indicator**: While scrolled up, the line above the prompt shows remaining content below (e.g., `↓ 25 lines · 2 turns`).
-  - **Clean Markdown & Copy**: Headings render styled (bold, italic, underline) without raw `##`–`######` markers, CJK bold punctuation renders cleanly, and mouse-copying a wrapped prompt preserves original text without inserting line breaks at screen wrap points.
-- **Queued Messages**: Configure `"queuedMessages": "queue"` (default) or `"send-immediately"`. Press `alt+m` to send using the opposite behavior. Native macOS Option shortcuts work out of the box (set `AGY_CLI_MAC_OPTION_AS_ALT=0` to revert).
-- **Verbosity Modes** (default `medium`): `high` (full tool calls, payloads, thoughts), `medium` (grouped summaries like `Explored 14 files` + command outputs), `low` (minimal output + token metric tables).
+  - **Prompt Box Mouse & Anchoring**: The prompt bar stays anchored at the bottom on new/short/`Ctrl+L`-cleared sessions (`v1.5.16`). Click to position the cursor or drag/double-click to select text inside the prompt box for typing, paste replacement, `Ctrl+C`, or `Ctrl+X` (`v1.5.17`).
+  - **Click-to-Expand & Scroll Pill**: Click tool groups, thoughts, attached images, or multi-line command output to expand/collapse individually; expandable targets highlight on hover. While scrolled up, clicking the `↓ N lines · M turns` scroll indicator jumps straight to the bottom (`v1.5.19`).
+  - **Live Step Checklist & Timers**: Multi-step turns using `update_steps` display `N/M steps` and an auto-hiding checklist of up to seven steps above the prompt (`v1.5.16`). The status line times thinking (`Thinking... 12s`) and each running tool (`Running command... 18s`) separately (`v1.5.16`).
+  - **Clean Markdown & Table Copy**: Headings render styled (bold, italic, underline) without raw `##`–`######` markers, wide tables wrap cleanly, dragging inside a Markdown table copies column-aware cells without borders (`v1.5.13`), and mouse-copying wrapped prompts preserves original text without synthetic line breaks.
+- **Live Thinking (`/thinking`)**: `/thinking [on|off]` (saved as `"showThinking"` in `settings.json`, off by default) streams full model thinking live in the transcript and keeps finished thoughts expanded (`v1.5.14`).
+- **Queued Messages**: Configure `"queuedMessages": "queue"` (default) or `"send-immediately"` (joins the current turn and is read after the current step). Press `alt+m` to send using the opposite behavior. Native macOS Option shortcuts and non-QWERTY layouts (`v1.5.13`) work out of the box (set `AGY_CLI_MAC_OPTION_AS_ALT=0` to revert Option-as-Alt).
+- **Verbosity Modes** (default `medium`): `high` (full tool calls, payloads, thoughts), `medium` (grouped summaries like `Explored 14 files` + command outputs; expanded groups preserve header colors behind a `│` gutter), `low` (minimal output + token metric tables).
 - **`GEMINI_API_KEY` TUI Behavior**: Unsupported commands (`/usage`, `/quota`, `/credits`, `/remote-control`, `/voice`, `/record`), the red `AI: Out of credits` badge, and the `Use AI Credits` config row are automatically hidden when connecting with an API key.
 
 ---
@@ -53,7 +55,7 @@ Enable in `/settings` under `Editor Mode` -> `Vim`:
 
 - **`/swarm <task>`**: Starts a coordinator + parallel worker swarm over a shared message board.
 - **Active-Items Tray**: Shows `● Swarm(<title>)` with latest post/count while running and `Done` when finished (`Enter` opens board; `alt+x` / `swarm.dismiss` dismisses).
-- **`/swarm board` (`alt+s` / `swarm.board`)**: Full-screen view with `Roster`, `Posts`, and `Message` panes (plus Kitty graphics bee animations / pixel-art queen):
+- **`/swarm board` (`alt+s` / `swarm.board`)**: Full-screen view with a live `Overview` section (`Overview · N of M tasks done` plus up to six workstream threads on terminals >= 28 rows tall, `v1.5.14`), `Roster`, `Posts`, and `Message` panes (plus Kitty graphics bee animations / pixel-art queen):
   - `Tab` / `Shift+Tab`: Switch panes
   - `z`: Zoom focused pane
   - `Enter`: Show or hide message
@@ -68,8 +70,8 @@ Enable in `/settings` under `Editor Mode` -> `Vim`:
 
 - **`/projects`**: List projects (current marked), create a project from a name and folder paths (absolute, `~`, or relative), rename/edit folders, or switch projects (starts a new conversation).
 - **`--remote-agent` Sessions**:
-  - Header shows `remote workspace`; `@`-mention searches remote files; `/config` separates `TUI` and `Remote Agent` tabs; `/skills` lists cloud plugin skills under `Remote agent skills`.
-  - **`accept-edits` Toggle**: `Shift+Tab` switches between default mode and `accept-edits`. Default mode asks before each file edit in the remote workspace; switch to `accept-edits` for automatic edits.
+  - Header shows `remote workspace`; `@`-mention searches remote files; `/config` separates `TUI` and `Remote Agent` tabs; `/skills` lists cloud plugin skills under `Remote agent skills`; `/model` marks unsupported models and hides local custom models (`v1.5.14`).
+  - **Execution Modes (`default`, `accept-edits`, `plan`)**: `Shift+Tab` cycles between `default` (prompts before remote edits), `accept-edits`, and `plan` (`v1.5.14`) for the session. Set your saved remote default under `Agent Mode` on the `Remote Agent` tab of `/config`.
 
 ---
 
@@ -78,13 +80,17 @@ Enable in `/settings` under `Editor Mode` -> `Vim`:
 | Command / Shortcut | Purpose |
 | :--- | :--- |
 | `!<cmd>` | Run a local shell command inline without burning a model turn (streams stdout/stderr in order). |
-| `/btw <query>` | Ask a side question in a card with live read-only tool calls (permission-requiring tools auto-deny; runs until finished or `Esc`). Copy result with `/copy btw`. |
-| `/diff` | Interactive diff viewer: `←`/`→` switch files, `/` live search (`n`/`N` next/prev), `[`/`]` Per Turn jump, `Ctrl+O` fold, `f` changes-only, Commit Tree (`Enter` opens commit). |
-| `/rewind` | Inspect relative timestamps and rewind or fork conversation state and workspace snapshots. |
+| `/btw <query>` | Ask a side question in a card with live read-only tool calls (inherits `Orchestrator` config, `v1.5.15`; permission-requiring tools auto-deny; runs until finished or `Esc`). Copy result with `/copy btw`. |
+| `/thinking [on\|off]` | Stream live model thinking in the transcript and keep finished thoughts expanded (`showThinking`, `v1.5.14`). |
+| `Esc` `Esc` (empty prompt) | **Transcript mode** in altscreen (`v1.5.19`): browse history, search with `/`, jump prompts with `[`/`]`, press `r` for chat-only rewind (leaves files untouched). In inline mode, opens the chat-only rewind picker directly. |
+| `/diff` | Interactive diff viewer with mouse click, wheel/drag scroll, and clean-code drag-copy (`Shift`+drag for native selection, `v1.5.21`), plus `←`/`→` switch files, `/` search (`n`/`N`), `[`/`]` Per Turn jump, `Ctrl+O` fold, `f` changes-only, Commit Tree. |
+| `/rewind` | Inspect relative timestamps and rewind conversation state **and** workspace file snapshots (for chat-only rewind, use `Esc` `Esc` -> `r`). |
 | `/fork` | Branch the current conversation cleanly. Switches immediately without re-loading full history; for large artifact/scratch folders, points the forked agent at the original folder instead of copying (fast, but **deleting the original conversation also deletes those shared files**). |
-| `/resume [<id-prefix>]` | Open the conversation picker (`Ctrl+F` toggles directory grouping) or jump directly to any unique ID prefix (e.g., short ID in status line). |
-| `/rename <title>` | Rename the active conversation title. |
+| `/resume [<id-prefix>]` | Open the conversation picker (`Ctrl+F` toggles directory grouping; searches full text on `GEMINI_API_KEY` too, `v1.5.19`) or jump directly to any unique ID prefix. |
+| `/rename <title>` | Rename the active conversation title (also works before your first message by creating an empty named conversation, `v1.5.19`). |
 | `/compact [message]` | Summarize conversation history to free context; if `message` is given, answers it afterward (`Esc` cancels). |
+| `/context` | Inspect token usage and the active auto-compaction threshold row (including `AGY_CLI_AUTO_COMPACT_OVERRIDE`, `v1.5.15`). |
+| `/usage` (`/quota`) | Inspect model quota pools (formats >=24h reset countdowns as `Xd Xh Xm`, `v1.5.17`, and refreshes live during >1m turns, `v1.5.16`). |
 | `/copy [n\|btw]` | Copy latest response, `n`-th response, or active `/btw` answer to clipboard (works over SSH). |
 | `/skills reload` | Hot-reload discovered skills and slash commands without restarting the session. |
 | `/codesearch` (`/cs`, `/search`) | Run workspace code search directly from the TUI. |
@@ -103,11 +109,11 @@ Enable in `/settings` under `Editor Mode` -> `Vim`:
 ## Remote Control Browser View
 
 When connected via `--remote-control`, `/remote-control`, or `agy remote-control start`:
-- **Split View (desktop/tablet)**: Keep multiple conversations side by side via `Split Right` or `Split Down` in the sidebar conversation menu or title-bar `⋮` menu.
-- **Overview Panel (`Cmd+Option+O` / `Ctrl+Alt+O`)**: Lists the conversation's artifacts, modified files, subagents, and background tasks; side-panel file/review tabs persist across reload and open with their sidebar collapsed (`Toggle sidebar` expands it).
-- **Navigation & Quoting**: Hover/click the prompt navigator rail (or press `[` / `]`) to jump between prompts; select response text and click `Quote` to quote it in your next message (clicking an older quote auto-loads and scrolls to it).
-- **Subagent Drag-and-Drop & Attachments**: Drag a subagent tab from the side panel into the message box to insert an `@` mention; attach files up to **20 MB**; links open with `Cmd+click` (`Ctrl+click` on Windows/Linux) or middle-click.
-- **Timers & Scrollback**: Active timers show live countdowns in `Background Tasks` and the status line (`Waiting for 1h timer · 59m left`); scrolling up shows `Loading older messages…` and a `Retry` link on failure.
+- **Split View & Project Picker**: Keep multiple conversations side by side via `Split Right` or `Split Down` (desktop/tablet). The home/new-conversation picker shows a flat recency-sorted list with a `This Computer` / `Remote` filter and `Clone from This Computer` (`v1.5.15`).
+- **Overview Panel (`Cmd+Option+O` / `Ctrl+Alt+O`)**: Lists the conversation's artifacts, modified files, subagents (consecutive launches collapse into `Started N subagents`, `v1.5.14`), and background tasks. Side-panel `.md`/`.txt` tabs support an RTL text-direction toggle (`v1.5.14`), persist across reload, and open with their sidebar collapsed.
+- **Navigation, Quoting & Mid-Turn Controls**: Hover/click the prompt navigator rail (or press `[` / `]`) to jump between prompts; select response text and click `Quote` (clicking older quotes auto-loads and scrolls); switch models mid-turn for `/btw` or next messages (`v1.5.17`); queued-messages card shows `Waiting on ...` with active subagent/task titles (`v1.5.15`).
+- **Subagent Drag-and-Drop & Attachments**: Drag a subagent tab from the side panel into the message box to insert an `@` mention; attach files up to **20 MB** (remote audio/video previews support up to **200 MB**, `v1.5.16`); links open with `Cmd+click` (`Ctrl+click` on Windows/Linux) or middle-click.
+- **Permissions, Timers & Scrollback**: Outside-workspace permission prompts suggest the enclosing repo/project folder and bold target paths/commands/domains; active timers show live countdowns (`Waiting for 1h timer · 59m left`); scrolling up shows `Loading older messages…` with `Retry` on failure.
 
 ---
 

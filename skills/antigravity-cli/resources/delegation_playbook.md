@@ -1,6 +1,6 @@
-# Delegating Work to `agy` (Host Agent Playbook — v1.5.12)
+# Delegating Work to `agy` (Host Agent Playbook — v1.5.22)
 
-Playbook for AI coding agents (**Claude Code, Codex CLI, Codex App, OpenCode, Cursor, Aider**) and CI orchestrators delegating reviews, codebase research, parallel fan-outs, or scoped implementation to Google's Antigravity CLI (`agy` v1.5.12).
+Playbook for AI coding agents (**Claude Code, Codex CLI, Codex App, OpenCode, Cursor, Aider**) and CI orchestrators delegating reviews, codebase research, parallel fan-outs, or scoped implementation to Google's Antigravity CLI (`agy` v1.5.22).
 
 > **Quick start:** For binary resolution, the 3-row quota table, and the 3 canonical base recipes (pure read-only critique, Git diff review, scoped write + test), see [../SKILL.md](../SKILL.md). This playbook covers task selection, prompt contracts, advanced workflows, hardened wrappers, and exact headless schemas.
 
@@ -36,7 +36,7 @@ Playbook for AI coding agents (**Claude Code, Codex CLI, Codex App, OpenCode, Cu
 | Need | Primitive | Notes |
 | :--- | :--- | :--- |
 | Single review, audit, or CI gate | `agy -p "..." --output-format json` | Single JSON envelope with `.conversation_id`, `.response`, `.structured_output`, `.denied_actions[]`. |
-| Iterative fix loop or timeout recovery | `agy --conversation <id> -p "..."` | Resumes exact session history; host inspects `git diff` or findings between turns. |
+| Iterative fix loop or timeout recovery | `agy -r <id> -p "..."` (`--resume` / `--conversation`) | Resumes exact session history (unknown ID fails fast with non-zero exit); host inspects `git diff` or findings between turns. |
 | Persistent multi-turn driver or live tool progress | `agy --input-format stream-json --output-format stream-json` | Zero process-restart overhead; omit bare `-p` (or pass `-p ""`). |
 | Headless parallel fan-out / map-reduce | Prompt `agy -p` to run `run_workflow` | Bundled Python (`agent`, `parallel`, `pipeline`, `phase`, `schema`, `workspace: "share"\|"branch"`). |
 | Interactive collaborative multi-agent team | `/swarm` (TUI) | Shared board + live `/swarm board`; preview & quota-heavy; board UI is interactive-only. |
@@ -70,7 +70,7 @@ Bound every headless prompt so the worker does not wander into a timeout:
 
 ### 1. PR / Branch-Range Code Review with Concrete `--json-schema`
 
-Requires `--output-format json` (or `stream-json`; omitting it exits `1`) and a root `"type": "object"` schema. On success, `agy` populates a pre-parsed `.structured_output` object alongside `.response`. `--json-schema` enforcement also persists cleanly across `--conversation <id>` follow-ups.
+Requires `--output-format json` (or `stream-json`; omitting it exits `1`) and a schema string, `.json` file path, or primitive type (`string`, `number`, `integer`, `boolean`; prefer a root `"type": "object"` schema for reviews). On success, `agy` populates a pre-parsed `.structured_output` object alongside `.response`. `--json-schema` enforcement also persists cleanly across `-r <id>` / `--conversation <id>` follow-ups.
 
 ```bash
 AGY=$(command -v agy || echo "$HOME/.local/bin/agy")
@@ -281,20 +281,28 @@ Text-only host agents can delegate multi-MB PDFs, architecture diagrams, or UI s
   --print-timeout 10m > /tmp/multimodal.json 2> /tmp/multimodal.err
 ```
 
-### 8. Timeout Recovery & Multi-Turn Follow-Up (`--conversation <id>`)
+### 8. Timeout Recovery, Multi-Turn Follow-Up & Disk Hygiene (`-r` / `agy conversations`)
 
-Every `-p --output-format json` run returns `.conversation_id` (even on `print_timeout`). Resume on the exact same context to finalize without re-reading the codebase. Note that `num_turns` increments while `duration_seconds` reports cumulative elapsed wall time since conversation creation.
+Every `-p --output-format json` run returns `.conversation_id` (even on `print_timeout`). Resume on the exact same context using `-r <id>` (aliases: `--resume`, `--conversation`) to finalize without re-reading the codebase. Since `v1.5.20`, passing an unknown conversation ID in `-p` or `stream-json` fails fast with a non-zero exit (`conversation "<id>" not found`) instead of silently starting a fresh session. Note that `num_turns` increments while `duration_seconds` reports cumulative elapsed wall time since conversation creation.
 
 ```bash
 CONV_ID=$(jq -r '.conversation_id // empty' /tmp/review.json)
 
 "$AGY" --disable-slash-commands \
   --print="Stop exploring. Using only the evidence already gathered, write the final report now: max 6 findings ranked by severity, 600 words max, ending with a verdict. Do not call any tools." \
-  --conversation "$CONV_ID" \
+  -r "$CONV_ID" \
   --add-dir . \
   --settings '{"agentMode":"","toolPermission":"request-review","permissions":{"allow":[]}}' \
   --output-format json \
   --print-timeout 3m > /tmp/recovery.json 2> /tmp/recovery.err
+```
+
+**Harness disk hygiene (`v1.5.15+` / `v1.5.19+`):** `agy` no longer prunes saved conversations past 500 at startup, so harnesses running frequent headless jobs should periodically clean or compact idle sessions (always pass `--dry-run` to preview or `--yes` in non-interactive shells):
+
+```bash
+"$AGY" conversations list --sort size --limit 20
+"$AGY" conversations clean --older-than 30d --keep-recent 20 --yes
+"$AGY" conversations compact --yes
 ```
 
 ---
@@ -306,14 +314,15 @@ CONV_ID=$(jq -r '.conversation_id // empty' /tmp/review.json)
 | Key | Valid Values | Headless Effect |
 | :--- | :--- | :--- |
 | `agentMode` | `""`, `"accept-edits"`, `"auto"`, `"plan"` | `""` selects default request-review mode (never pass `"default"` — exits `1`). |
-| `toolPermission` | `"strict"`, `"request-review"`, `"always-proceed"` | `"request-review"` allows workspace `read_file`, blocks unapproved writes/commands, and honors `permissions.allow` (pair with `"permissions": {"allow": []}` for pure file reviews). `"strict"` prompts on **every** tool including `read_file`, so headless `-p` auto-denies file reads (use `"strict"` only for interactive TUI or zero-tool pure-text prompts). `"always-proceed"` auto-approves tools even if `agentMode: ""`. (`""` and `"ask"` exit `1`.) |
+| `toolPermission` | `"strict"`, `"request-review"`, `"proceed-in-sandbox"`, `"always-proceed"` | `"request-review"` allows workspace `read_file`, blocks unapproved writes/commands, and honors `permissions.allow` (pair with `"permissions": {"allow": []}` for pure file reviews). `"proceed-in-sandbox"` auto-runs commands inside `--sandbox` and prompts outside it (falls back to `"request-review"` if sandbox is unavailable). `"strict"` prompts on **every** tool including `read_file`, so headless `-p` auto-denies file reads (use `"strict"` only for interactive TUI or zero-tool pure-text prompts). `"always-proceed"` auto-approves tools even if `agentMode: ""`. (`""` and `"ask"` exit `1`.) |
 | `artifactReviewPolicy` | `"asks-for-review"`, `"always-proceed"`, `"agent-decides"` | Controls plan/artifact review gates (`""` and `"request-review"` exit `1`). |
-| `permissions` | `{"allow": [...], "deny": [...], "ask": [...]}` | Rule syntax: `command(git diff)` (prefix match by default), `regex:...`, `mcp(server/tool)`. On Windows `cmd`/PowerShell, command rules require an exact match. |
+| `permissions` | `{"allow": [...], "deny": [...], "ask": [...]}` | Rule syntax: `command(git diff)` (prefix match by default), `regex:...`, `mcp(server/tool)`. `file:///` URIs resolve to real paths before permission checks (`v1.5.18`). On Windows `cmd`/PowerShell, command rules require an exact match. |
+| `orchestrator` | object | Configures Orchestrator `Planner` and `Executor` models and thinking effort for the session (`v1.5.14+`). |
 | `modelProvider` | `"gemini"` (with `GEMINI_API_KEY`) | Routes directly to the Gemini API without OAuth sign-in. |
 
 **Permission scope caveat:** Passing `permissions` inside `--settings` replaces the **`global`** scope rules for the session, while **`shared`** scope rules remain active. For headless read-only file reviews, pass `"toolPermission": "request-review"` with `"permissions": {"allow": []}` to clear saved `global` command rules while keeping workspace `read_file` enabled (use `"toolPermission": "strict"` only when no tools at all—not even `read_file`—should run).
 
-**Admin & protected-command ceilings:** Neither `"toolPermission": "always-proceed"` nor `--dangerously-skip-permissions` can bypass `agy`'s built-in protected-command denylist or Gemini Enterprise admin-enforced review policies (restricted actions are denied in headless mode rather than prompting).
+**Admin & protected-command ceilings:** Neither `"toolPermission": "always-proceed"` nor `--dangerously-skip-permissions` can bypass `agy`'s built-in protected-command denylist or Gemini Enterprise admin-enforced review policies (restricted actions are denied in headless mode rather than prompting, and admin-removed allow rules cannot re-apply mid-turn).
 
 ---
 
@@ -321,10 +330,10 @@ CONV_ID=$(jq -r '.conversation_id // empty' /tmp/review.json)
 
 ### Model, Effort & Timeout Sizing Rules
 
-- **Discover live slugs**: Run `"$AGY" models` to see exact slugs for the active sign-in. `gemini-4-neon` offers `low`, `medium`, `high`, and `xhigh` on Google sign-in and `GEMINI_API_KEY`. On Google sign-in, Carbon, Hydrogen, and Argon top out at `high`; Hydrogen also offers `xhigh` with `GEMINI_API_KEY`, `AGY_ADC_AUTH`, or an enterprise gateway. `gemini-pro-orchestrator` appears where enabled (planning with Carbon/Argon High and executing with Hydrogen High). `--effort max` is Claude-only (`claude-opus-5-5-max`, `claude-sonnet-5-5-max`) and exits `1` on Gemini models.
-- **Size timeouts for retries and deep thinking**: `agy` automatically retries per-minute rate limits for up to **4 minutes**, waits up to **10 minutes** for silent high-effort model thinking, retries transient connection drops automatically, and caps post-result shutdown at **30 seconds**. Set `--print-timeout` to `8m`–`15m` for high-effort tasks (never `1m`–`2m`), and set the host subprocess wall-clock timeout to `print_timeout + 60s`.
-- **Do not blindly retry exit `3` quota errors**: Spend-cap, weekly quota, and low AI-credit balance errors stop immediately with exit `3` and an `AGY_ERROR: {...}` line on stderr. Inspect `AGY_ERROR` and switch `--model` to another quota pool instead of looping.
-- **`GEMINI_API_KEY` exit code `2`**: When using `GEMINI_API_KEY`, `/usage`, `/quota`, `/credits`, `--remote-agent`, and `--remote-control` exit with code `2`. Skip quota pre-flight checks when `GEMINI_API_KEY` is active.
+- **Discover live slugs**: Run `"$AGY" models` to see exact slugs for the active sign-in. `gemini-4-neon` offers `low`, `medium`, `high`, and `xhigh` on Google sign-in, `GEMINI_API_KEY`, `AGY_ADC_AUTH`, and enterprise model gateways (`v1.5.13`). On Google sign-in, Carbon, Hydrogen, and Argon top out at `high`; Hydrogen also offers `xhigh` with `GEMINI_API_KEY`, `AGY_ADC_AUTH`, or an enterprise gateway. `gemini-pro-orchestrator` appears where enabled (default effort `high` as of `v1.5.15`; identical planner+executor model and effort runs single-agent directly in `v1.5.17`). `--effort max` is Claude-only on built-in models (`claude-opus-5-5-max`, `claude-sonnet-5-5-max`), though custom models (`customModels` / `gemini-api://...`) also accept `xhigh` and `max` (`v1.5.20`).
+- **Size timeouts for retries and deep thinking**: `agy` automatically retries per-minute rate limits for up to **4 minutes**, waits up to **10 minutes** for silent high-effort model thinking, refreshes OAuth tokens ahead of 1-hour expiry (`v1.5.17`), resumes multi-part streaming continuations across transient `503` capacity errors (`v1.5.17`), self-resumes quiet sessions waiting on active subagents/background tasks (`v1.5.19`), and caps post-result shutdown at **30 seconds**. Set `--print-timeout` to `8m`–`15m` for high-effort tasks (never `1m`–`2m`), and set the host subprocess wall-clock timeout to `print_timeout + 60s`. For long high-context runs, override the auto-compaction threshold via `AGY_CLI_AUTO_COMPACT_OVERRIDE` (`700000`, `800K`, `0.5M`, or `80%`, `v1.5.15`).
+- **Do not blindly retry exit `3` quota errors**: Spend-cap, empty Enterprise prepaid wallet (`v1.5.17`), weekly quota, and low AI-credit balance errors stop immediately with exit `3` and an `AGY_ERROR: {...}` line on stderr. Inspect `AGY_ERROR` and switch `--model` to another quota pool instead of looping.
+- **`GEMINI_API_KEY` exit code `2`**: When using `GEMINI_API_KEY`, `agy usage`, `/usage`, `/quota`, `/credits`, `--remote-agent`, and `--remote-control` exit with code `2`. Skip quota pre-flight checks when `GEMINI_API_KEY` is active.
 
 ### Mandatory Completion & Denial Verification
 
@@ -332,7 +341,7 @@ Never trust exit code `0` alone, and never run `jq` or `json.loads` before check
 
 | Signal | Clean Completion | Action Needed |
 | :--- | :--- | :--- |
-| Exit code | `0` | `1`: bad flag/schema/unknown `--agent`/no AI credits/hook block; `2`: flag conflict, bare `-p --flag`, interactive command in `-p`, or `GEMINI_API_KEY` unsupported command; `3`: `AGY_ERROR` API failure or `--print-timeout` killing background tasks. |
+| Exit code | `0` (including retried requests that succeed, `v1.5.13+`) | `1`: bad flag/schema/unknown `--conversation` (`v1.5.20+`)/unknown `--model`/`--agent`/no AI credits/hook block; `2`: flag conflict, bare `-p --flag`, interactive command in `-p`, or `GEMINI_API_KEY` unsupported command; `3`: `AGY_ERROR` API failure or `--print-timeout` killing background tasks. |
 | `finished_reason` | **absent** | `print_timeout`, `interrupted`, or `error` (can occur even with exit `0`). |
 | `denied_actions` | **absent / empty** | Non-empty array (e.g., `[{"action":"write_file","display_name":"Edit"}]` or `[{"action":"command","display_name":"Bash"}]`); stderr also prints a `jetski: no output produced` notice. |
 | `response` / `structured_output` | non-empty | Empty with `num_turns: 0` indicates nothing was produced. |
@@ -459,7 +468,7 @@ print(proc.returncode, outcome, data.get("conversation_id"))
 
 ## Streaming NDJSON (`stream-json`) Driver & Consumer
 
-`-p` / `--print` takes a string argument; passing bare `agy -p --input-format stream-json ...` exits `2`. For bidirectional streaming, **omit `-p`** (or pass `-p ""`). Send each turn on stdin as `{"event":"user","message":{"content":"..."}}` (optional `"role":"user"` inside `message`; omitting `"event"` exits `1`). CLI-answered slash commands like `/usage` exit `2` in `--input-format stream-json` mode and must be run as standalone `agy -p "/usage"` invocations.
+`-p` / `--print` takes a string argument; passing bare `agy -p --input-format stream-json ...` exits `2`. For bidirectional streaming, **omit `-p`** (or pass `-p ""`). Send each turn on stdin as `{"event":"user","message":{"content":"..."}}` (`content` accepts a string or `[{"type":"text","text":"..."}]`; other block types or missing `"event"` exit `1`). Unrecognized `event` names log a warning on stderr and are safely skipped; `control_request`/`control_response` and CLI-answered slash commands like `/usage` exit `2` in `--input-format stream-json` mode (run `agy usage --json` or `agy -p "/usage"` standalone).
 
 ### Verified Event Envelopes
 
@@ -538,16 +547,16 @@ print(json.dumps({
 
 ## Zero-Turn Inspection Commands
 
-These read-only slash commands run in `-p` mode with **0 turns and 0 tokens spent** and leave no conversation behind. Always pass `--output-format json` in scripts (text mode formats epoch-zero timestamps in local time, e.g. `1969-12-31 19:00 EST`, whereas JSON keeps canonical `1970-01-01T00:00:00Z`).
+These read-only commands run with **0 turns and 0 tokens spent** and leave no conversation behind. Always request JSON in scripts (text mode formats epoch-zero timestamps in local time, e.g. `1969-12-31 19:00 EST`, whereas JSON keeps canonical `1970-01-01T00:00:00Z`).
 
 | Command | JSON Payload Path | Caveats |
 | :--- | :--- | :--- |
-| `agy -p "/usage" --output-format json` (alias `"/quota"`) | `.command.data.groups[].buckets[]` | Exits `2` with `GEMINI_API_KEY`; may include Claude buckets not shown in `agy models`. |
+| `agy usage --json` (`v1.5.22+`; fallback: `agy -p "/usage" --output-format json`) | `.command.data.groups[].buckets[]` | Exits `2` with `GEMINI_API_KEY`; may include Claude buckets not shown in `agy models`. |
 | `agy -p "/credits" --output-format json` | `.command.data` | Exits `1` on accounts without AI credits; exits `2` with `GEMINI_API_KEY`. |
 | `agy -p "/config" --output-format json` | `.command.data.config` | Inspect active `agentMode`, `toolPermission`, `artifactReviewPolicy`, `nonWorkspaceAccess`. |
 | `agy -p "/model" --output-format json` | `.command.data` | Shows active default model without calling the API. |
 | `agy -p "/effort" --output-format json` | `.command.data` | Shows active reasoning effort level. |
-| `agy -p "/skills" --output-format json` | `.command.data.skills[]` | Lists discovered global, workspace, and built-in skills. |
+| `agy -p "/skills" --output-format json` | `.command.data.skills[]` | Lists discovered global (`~/.gemini/config/skills/`, `~/.agents/skills/`), workspace, and built-in skills. |
 | `agy -p "/permissions" --output-format json` | `.command.data` | Inspect merged `global`/`shared`/session allow, deny, and ask rules (works with `--settings`). |
 | `agy -p "/agents" --output-format json` | `.command.data.agents` | Lists available custom and built-in agents (unlike `agy agents`, which rejects `--output-format`). |
 | `agy -p "/hooks" --output-format json` | `.command.data` | Lists active lifecycle hooks loaded from `hooks.json`. |
@@ -558,9 +567,9 @@ These read-only slash commands run in `-p` mode with **0 turns and 0 tokens spen
 
 ## Security, Sandbox, Auto Mode, Remote Agents & ACP
 
-- **Host outer sandbox escalation**: `agy` requires read/write access to `~/.gemini/antigravity-cli/`, outbound network, and credential/keychain access. Running `agy models`, `agy agents`, or `agy -p` inside a restrictive host sandbox (such as macOS Seatbelt or Linux Landlock) fails with `Failed to start: open ~/.gemini/antigravity-cli/installation_id: operation not permitted`. Escalate the `agy` invocation out of the host sandbox, and never nest `agy --sandbox` inside an outer sandbox.
+- **Host outer sandbox escalation**: `agy` requires read/write access to `~/.gemini/antigravity-cli/`, outbound network, and credential/keychain access (over SSH on macOS, `agy` reuses an unlocked login Keychain automatically as of `v1.5.16`). Running `agy models`, `agy usage`, `agy agents`, or `agy -p` inside a restrictive host sandbox (such as macOS Seatbelt or Linux Landlock) fails with `Failed to start: open ~/.gemini/antigravity-cli/installation_id: operation not permitted`. Escalate the `agy` invocation out of the host sandbox, and never nest `agy --sandbox` inside an outer sandbox.
 - **`agy --sandbox` defaults**: Keeps `.git` read-only and blocks reads to `~/.config` (`$XDG_CONFIG_HOME`), Windows `AppData\Roaming`, `~/.git-credentials`, `~/Library/Application Support`, `~/.docker`, `~/.kube`, and `~/_netrc` by default (Git, Go, npm, and Python configs remain readable; additional paths require explicit sandbox allow rules).
-- **Auto mode (`--mode auto`)**: Honors the `Non-Workspace Access` setting in `/config` for outside-workspace file reads. When reviewing commands that would leave the terminal sandbox on Gemini 4 Hydrogen, Auto mode uses medium thinking for faster decisions and fewer timeouts.
-- **Cloud Remote Agents (`--remote-agent`)**: Default mode asks before each file edit in the remote workspace. Pass `--mode accept-edits` when delegating unattended remote edits. `--remote-agent` and `--remote-control` exit `2` when connected with `GEMINI_API_KEY`.
-- **Persistent Editor Integration (`agy acp`)**: Runs a stdio JSON-RPC Agent Client Protocol server supporting `--process-per-session`, `--ide-mcp-port <port>`, `--agent <name>`, `--add-dir <path>`, `session/resume`, context-window usage reporting, and `agy acp --login`. Async replies, tool calls, and permission requests from background tasks/subagents stream immediately after a turn ends, and canceling a prompt or closing a session terminates its subagents and background tasks cleanly.
-- **Skills & MCP Servers during delegation**: Auto-discovered skills load from `~/.gemini/config/skills/` and `<workspace>/.agents/skills/` (`.agents/skills.json` and `.agents/plugins.json` are confined inside the repo root). Verify MCP tools with `"$AGY" mcp list`; add remote servers using Streamable HTTP (`"$AGY" mcp add <name> https://example.internal/mcp`).
+- **Auto mode (`--mode auto`)**: Allows reading outside-workspace files (`v1.5.14`) and creating or editing outside-workspace files inside a VCS repo or via purely additive edits (`v1.5.16`), while still guarding overwrites outside VCS, hidden/VCS/hook metadata (`.git`, `hooks.json`), protected configs, and system folders. If the sandbox is unavailable, `-p --mode auto` reports the exact reason in its fallback warning (`v1.5.19`). Sandbox-escape reviews on Gemini 4 Hydrogen use medium thinking for faster decisions and fewer timeouts.
+- **Cloud Remote Agents (`--remote-agent`)**: Supports `default`, `accept-edits`, and `plan` (`v1.5.14`) modes. Default mode asks before each file edit in the remote workspace; pass `--mode accept-edits` for unattended remote edits or `--mode plan` for remote plan drafting. `--remote-agent` and `--remote-control` exit `2` when connected with `GEMINI_API_KEY`.
+- **Persistent Editor Integration (`agy acp`)**: Runs a stdio JSON-RPC Agent Client Protocol server supporting `--process-per-session`, `--ide-mcp-port <port>`, `--agent <name>`, `--add-dir <path>`, `session/resume`, context-window usage reporting, unsaved editor file attachments (`v1.5.13`), MCP/file-read tool outputs (`v1.5.19`), forwarded subagent/workflow permission prompts and questions (`v1.5.16`), silent succeeded retries (`v1.5.13`), and `agy acp --login`. `session/load` completes full history replay before replying, `session/prompt` stays open across non-daemon background tasks/subagents (`v1.5.15`), and unknown or other-app sessions return JSON-RPC `-32002` (`v1.5.20`).
+- **Skills & MCP Servers during delegation**: Auto-discovered skills load from `~/.gemini/config/skills/`, `~/.agents/skills/` (`v1.5.16`, `~/.gemini` wins on name collision), and `<workspace>/.agents/skills/` (`.agents/skills.json` and `.agents/plugins.json` are confined inside the repo root; `.agent/` paths resolve from repo root as of `v1.5.21`). Verify MCP tools with `"$AGY" mcp list`; add remote servers using Streamable HTTP (`"$AGY" mcp add <name> https://example.internal/mcp`).
