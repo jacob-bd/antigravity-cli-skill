@@ -1,6 +1,6 @@
-# agy CLI Usage Patterns (v1.5.22)
+# agy CLI Usage Patterns (v1.6.1)
 
-Runnable, copy-pasteable recipes for automating, scripting, and orchestrating Google's Antigravity CLI (`agy` v1.5.22). Host coding agents (Claude Code, Codex, OpenCode) should prefer ephemeral `--settings` overrides over `--dangerously-skip-permissions`.
+Runnable, copy-pasteable recipes for automating, scripting, and orchestrating Google's Antigravity CLI (`agy` v1.6.1). Host coding agents (Claude Code, Codex, OpenCode) should prefer ephemeral `--settings` overrides over `--dangerously-skip-permissions`.
 
 ## Contents
 
@@ -35,6 +35,7 @@ Runnable, copy-pasteable recipes for automating, scripting, and orchestrating Go
 - [Pattern 20: Embedding `agy` via ACP, Cloud Remote Agents & Remote Control](#pattern-20-embedding-agy-via-acp-cloud-remote-agents--remote-control)
 - [Pattern 21: Direct Gemini API Key Authentication (`GEMINI_API_KEY`)](#pattern-21-direct-gemini-api-key-authentication-gemini_api_key)
 - [Pattern 22: Pruning & Compacting Saved Conversations (`agy conversations`)](#pattern-22-pruning--compacting-saved-conversations-agy-conversations)
+- [Pattern 23: Shell Auth, Shared Server, Agent View & Hub](#pattern-23-shell-auth-shared-server-agent-view--hub)
 
 ---
 
@@ -99,7 +100,7 @@ jq -r '{status, finished_reason, denied: (.denied_actions // [] | length), respo
 
 ## Pattern 3: Pre-Flight Quota Check & `GEMINI_API_KEY` Handling
 
-Check zero-turn `agy usage --json` (`v1.5.22+`, or `agy -p "/usage" --output-format json` on older binaries) before heavy runs. `remaining_fraction` is the share **left** (`1` = 100% left); `1970-01-01T00:00:00Z` means no reset window is active. Stay silent at `>= 0.20`, warn below `0.20`, and switch pools at `0`. When connected via `GEMINI_API_KEY`, `agy usage` exits `2` because API keys have no account quota pools.
+Check zero-turn `agy usage --json` (`v1.5.22+`, or `agy -p "/usage" --output-format json` on older binaries) before heavy runs. `remaining_fraction` is the share **left** (`1` = 100% left); `1970-01-01T00:00:00Z` means no reset window is active. Stay silent at `>= 0.20`, warn below `0.20`, and switch pools at `0`. Since `v1.5.28` missing bucket data is **omitted** from JSON (`remaining_fraction`/`reset_time` may be absent — live `3p-5h` omits `reset_time`): treat absent values as unavailable, never as 0 (note `null <= 0` is `true` in `jq`, so guard explicitly). When connected via `GEMINI_API_KEY`, `agy usage` exits `2` because API keys have no account quota pools.
 
 ```bash
 #!/usr/bin/env bash
@@ -130,8 +131,10 @@ fi
 jq -r --arg id "$TARGET_MODEL" '
   .command.data.groups[].buckets[]
   | select($id == "" or .id == $id)
-  | (if .reset_time == "1970-01-01T00:00:00Z" then "" else " (resets \(.reset_time))" end) as $reset
-  | if .remaining_fraction <= 0 then
+  | (if .reset_time == null or .reset_time == "1970-01-01T00:00:00Z" then "" else " (resets \(.reset_time))" end) as $reset
+  | if .remaining_fraction == null then
+      "\(.name) [\(.id)]: quota info unavailable"
+    elif .remaining_fraction <= 0 then
       "\(.name) [\(.id)]: 0% left\($reset) — switch --model to another pool"
     elif .remaining_fraction < 0.20 then
       "\(.name) [\(.id)]: \((.remaining_fraction * 100) | round)% left\($reset)"
@@ -230,7 +233,7 @@ agy --disable-slash-commands \
 
 ## Pattern 6: Enforcing Strict JSON Schemas (`--json-schema`)
 
-`--json-schema` requires `--output-format json` (or `stream-json`; otherwise exits `1`) and accepts a JSON schema string, `.json` file path, or primitive type (`string`, `number`, `integer`, `boolean`; prefer a root `"type": "object"` schema for structured reviews). In `--output-format json`, read the pre-parsed `.structured_output` object directly.
+`--json-schema` requires `--output-format json` (or `stream-json`; otherwise exits `1`) and accepts a JSON schema string, `.json` file path, or primitive type (`string`, `number`, `integer`, `boolean`; prefer a root `"type": "object"` schema for structured reviews). External `file://`, relative-path, and remote `$ref`/`$schema` loads are blocked since `v1.5.29` (embedded metaschemas and internal `#/$defs/...` references still work); top-level boolean schemas are accepted and Draft-07 tuple `items` normalized since `v1.5.32`. In `--output-format json`, read the pre-parsed `.structured_output` object directly.
 
 ```bash
 AGY=$(command -v agy || echo "$HOME/.local/bin/agy")
@@ -250,7 +253,7 @@ jq '.structured_output' /tmp/routes.json
 
 ## Pattern 7: Continuous Multi-Turn Streaming (`stream-json`)
 
-Use `--input-format stream-json --output-format stream-json` for persistent multi-turn drivers. **Omit `-p`** (or pass `-p ""`): `-p` is a string flag, so bare `agy -p --add-dir ...` exits `2`. CLI-answered slash commands like `/usage` exit `2` in `stream-json` input mode and must be run as separate `agy -p "/usage"` calls.
+Use `--input-format stream-json --output-format stream-json` for persistent multi-turn drivers. Note `read_file` tool output carries no `<line>:` prefixes since `v1.6.1` — don't parse streamed file content assuming line numbers. **Omit `-p`** (or pass `-p ""`): `-p` is a string flag, so bare `agy -p --add-dir ...` exits `2`. CLI-answered slash commands like `/usage` exit `2` in `stream-json` input mode and must be run as separate `agy -p "/usage"` calls.
 
 ```bash
 # Launch a continuous read-only streaming worker (omit -p)
@@ -348,7 +351,7 @@ agy --model claude-opus-5-5 --effort max \
 
 ## Pattern 10: Headless Parallel Fan-Out with `run_workflow`
 
-Ask `agy` to invoke its built-in `run_workflow` tool (bundled Python; no local Python needed) to fan work out across parallel agents with structured schemas and aggregate the result in one `-p` run.
+Ask `agy` to invoke its built-in `run_workflow` tool (bundled Python; no local Python needed) to fan work out across parallel agents with structured schemas and aggregate the result in one `-p` run. For unattended fan-outs, have the script wrap the work in `with_budget(...)` (`max_tokens` includes `cache_read_tokens` and is checked post-turn, so pair it with `max_agents`/`max_seconds`) and catch `BudgetExceeded` — see the builtin `run-workflow` skill.
 
 ```bash
 agy --disable-slash-commands \
@@ -407,7 +410,7 @@ fi
 
 ## Pattern 12: Auto Mode for Hands-Off Refactors
 
-In Auto mode, workspace edits, outside-workspace reads (`v1.5.14`), outside-workspace VCS or additive edits (`v1.5.16`), and safe sandboxed commands proceed without prompts, while risky or irreversible actions ask and sandbox-escape checks run on a fast reviewer model. If the terminal sandbox is unavailable, `-p --mode auto` prints the exact reason in its fallback warning (`v1.5.19`).
+In Auto mode, workspace edits, outside-workspace reads (`v1.5.14`), outside-workspace VCS or additive edits (`v1.5.16`), and safe sandboxed commands proceed without prompts, while risky or irreversible actions ask and sandbox-escape checks run on a fast reviewer model. On consumer accounts, MCP calls advertised `readOnlyHint: true` (and not `destructiveHint: true`) auto-approve, still honoring explicit `Deny`/`Ask` rules (`v1.6.0`). If the terminal sandbox is unavailable, `-p --mode auto` prints the exact reason in its fallback warning (`v1.5.19`).
 
 ```bash
 # Interactive Auto mode session
@@ -610,7 +613,7 @@ echo '{}'
 
 ## Pattern 20: Embedding `agy` via ACP, Cloud Remote Agents & Remote Control
 
-Use `agy acp` for persistent IDE/editor integration, `--remote-agent` for cloud workspaces, and `agy remote-control` for background daemon access. Note that `--remote-agent` and `--remote-control` require OAuth/account auth and exit `2` when connected with `GEMINI_API_KEY`.
+Use `agy acp` for persistent IDE/editor integration, `--remote-agent` for cloud workspaces, and `agy remote-control` for background daemon access. ACP now supports `session/fork` (incl. per-turn `messageId`), a `/usage` command, HTTP MCP in single-process mode with lazy `call_mcp_tool` loading, `autoReview` metadata, and audio/video/PDF prompt blocks (`v1.5.23`–`v1.5.31`); see `cheat_sheet.md`. Note that `--remote-agent` and `--remote-control` require OAuth/account auth and exit `2` when connected with `GEMINI_API_KEY`, and `--remote-agent` per-file attachments cap at 8 MiB (`v1.5.29`).
 
 ```bash
 # Authenticate once over SSH or in a headless terminal for ACP
@@ -671,4 +674,29 @@ agy conversations compact --yes
 # Restore one conversation from backup, or delete backups once verified to reclaim space
 agy conversations compact --undo <conversation-id> --yes
 agy conversations compact --delete-backups --yes
+```
+
+---
+
+## Pattern 23: Shell Auth, Shared Server, Agent View & Hub
+
+Zero-turn shell auth checks and long-lived session surfaces (`v1.5.28`–`v1.6.0`). The shared server is opt-in — bare `agy` stays standalone (`sharedServer` defaults to `off`).
+
+```bash
+# Auth pre-flight without opening the TUI (exit 0 = signed in, 1 = not)
+agy login --status || echo "not signed in"
+agy login --no-browser          # print URL + paste-code fallback (SSH/headless)
+agy logout
+
+# Shared local server: turns keep running across terminals / after detach
+agy server status
+agy server start
+agy --server -i "Long refactor with checkpoints"   # attach; /detach leaves the turn running
+agy server restart --wait       # or --force to restart immediately
+
+# Agent View: every conversation, what waits on you (Alt+[ in-session too)
+agy agentview --needs-you
+
+# Browser Web UI on a local port (default 4400; forward with ssh -L)
+agy --hub --add-dir . -i "Review the working tree"
 ```

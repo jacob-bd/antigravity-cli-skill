@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.1] - 2026-12-19
+
+### Added
+- `agy` v1.5.23–v1.6.1 coverage across `SKILL.md`, all resource guides, and usage patterns (cross-checked with `agy` itself on Gemini Helium xhigh):
+  - **New surfaces (`v1.6.0`)**: Agent View (`agy agentview [--needs-you]`, `Alt+[`, `agentViewOnStart`), shared local server (`agy server`, `--server`/`--no-server`, `/detach`, `sharedServer` default `off`), `--hub`/`--hub-port` Web UI (default 4400), custom themes (`~/.gemini/antigravity-cli/themes/`), `/btw` in `--remote-agent`, Business voice dictation, and headless-session exclusion from Remote Control lists (visible in Agent View).
+  - **Auth & ACP (`v1.5.23`–`v1.5.31`)**: `agy login [--no-browser|--status]` / `agy logout`; ACP `session/fork` + per-turn `messageId` forking, `/usage` command, HTTP MCP in single-process mode with lazy `call_mcp_tool` loading, `autoReview` metadata, audio/video/PDF prompt capabilities, and `session/list` `cwd` filter.
+  - **Workflows & media (`v1.5.26`–`v1.6.1`)**: `run_workflow` `with_budget`/`tokens_used`/`BudgetExceeded` and `agent().conversation_id`; non-interactive subagents/workers with 60s prompt timeouts; multimodal `read_file` options (Office/OpenDocument/spreadsheets, page/sheet/time ranges) with no-slicing routes passing full files; media-only prompts.
+  - **Remote agents & TUI (`v1.5.23`–`v1.5.29`)**: `/credentials`, project Setup Script, `!` bash mode, `/theme` + `adaptive` schemes, Usage Indicators (`usageIndicators`), OSC 9;4 progress bars, `/diff` `f:` filters, transcript-mode `c` copy.
+
+### Changed
+- `CLI_GRAPHICS` renamed to `AGY_CLI_GRAPHICS` (old name no longer read, `v1.5.25`); `/codesearch` removed (`v1.5.28`); `--remote-agent` attachments capped at 8 MiB while the Remote Control browser view keeps its 20 MB limit (`v1.5.29`); `PreToolUse` user/workspace hooks fail open on errors — explicit `{"decision":"deny"}` required (`v1.5.25`, `v1.5.30`); quota JSON omits missing `remaining_*`/`reset_time` fields (`v1.5.28`); model stream idle timeout restored 10m → 5m (`v1.5.26`, correcting earlier silent-thinking guidance); model selection honors per-family server default effort (`v1.5.31`); `read_file` omits `<line>:` prefixes by default (`v1.6.1`); Orchestrator roles extended to Enterprise/Vertex/ADC (`v1.5.28`).
+
+### Fixed
+- Security hardening documented in one place: exact-match approval for execution-hijacking env vars, browser MCP `execute_url`/`browser_enabled`/`actuation_allowed_urls` enforcement, MDM `admin_settings.json` governance, plugin/symlink confinement and OAuth URL validation, `mcp_config.json` written `0600`, and settings.json preservation on I/O errors.
+
 ## [1.5.22] - 2026-12-02
 
 ### Added

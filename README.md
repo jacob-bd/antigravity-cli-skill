@@ -19,13 +19,13 @@ An AI agent skill for working with Google's Antigravity CLI (`agy`) -- the offic
 
 This skill is built primarily for AI coding agents (**Claude Code, Codex CLI, Codex App, OpenCode, Cursor, Gemini CLI**) to invoke, delegate to, and automate Google's `agy` CLI natively. It covers:
 
-- **Complete `agy` v1.5.22 reference**: Flags (`-r` / `--resume`), subcommands (`agy usage`, `agy conversations`, `agy acp`, `agy mcp`, `agy plugin`), settings, sandbox/auto rules, environment variables, and interactive TUI workflows
+- **Complete `agy` v1.6.1 reference**: Flags (`-r` / `--resume`, `--hub`, `--server`/`--no-server`), subcommands (`agy usage`, `agy conversations`, `agy login`/`logout`, `agy server`, `agy agentview`, `agy acp`, `agy mcp`, `agy plugin`), settings, sandbox/auto rules, environment variables, and interactive TUI workflows
 - **Agent-native headless delegation without `--dangerously-skip-permissions`**:
   - Ephemeral session overrides via `--settings '<json>'` for read-only plan reviews, read-only Git diff reviews, and scoped write+test runs (avoiding host-agent approval prompts in Claude Code, Codex, and OpenCode)
   - Zero-turn quota, model, and config checks (`agy usage --json`, `agy models`, `GEMINI_API_KEY` handling) with unambiguous quota reading rules and model/effort routing
   - Strict completion, denial, timeout, and disk-hygiene workflows (`finished_reason`, `denied_actions[]`, fail-fast `-r <id>` resume, `stream-json` parsing, `agy conversations clean|compact`, and isolated `git worktree` coding)
 - **Multi-agent orchestration & extensibility**:
-  - Parallel Python fan-out workflows (`run_workflow`), interactive Swarms (`/swarm` and `/swarm board`), and cloud Remote Agents (`--remote-agent`)
+  - Parallel Python fan-out workflows (`run_workflow` with `with_budget` caps), interactive Swarms (`/swarm` and `/swarm board`), Agent View (`agy agentview`), the shared local server (`agy server`), the `--hub` Web UI, and cloud Remote Agents (`--remote-agent`)
   - Agent Client Protocol stdio server (`agy acp`), MCP server management (`agy mcp`), plugins & validation (`agy plugin`), lifecycle hooks, and custom Markdown agents
 - **Migration & automation**:
   - Gemini CLI to `agy` migration guide and flag mapping
@@ -100,7 +100,7 @@ The installable skill lives under `skills/antigravity-cli/` so repo-only files (
 
 | File | Description |
 | :--- | :--- |
-| [`skills/antigravity-cli/SKILL.md`](skills/antigravity-cli/SKILL.md) | Main skill definition -- agent-first delegation contract and core `agy` v1.5.22 reference |
+| [`skills/antigravity-cli/SKILL.md`](skills/antigravity-cli/SKILL.md) | Main skill definition -- agent-first delegation contract and core `agy` v1.6.1 reference |
 | [`skills/antigravity-cli/resources/delegation_playbook.md`](skills/antigravity-cli/resources/delegation_playbook.md) | Playbook for AI assistants (Claude Code, Codex, OpenCode) delegating reviews, research, and coding tasks natively |
 | [`skills/antigravity-cli/resources/cheat_sheet.md`](skills/antigravity-cli/resources/cheat_sheet.md) | Quick reference for flags, subcommands, settings, env vars, and Gemini CLI migration mapping |
 | [`skills/antigravity-cli/resources/agents_and_customization.md`](skills/antigravity-cli/resources/agents_and_customization.md) | Custom agent schema, `run_workflow`, swarms, plugins, hooks, and skill metadata |
@@ -109,7 +109,7 @@ The installable skill lives under `skills/antigravity-cli/` so repo-only files (
 
 ## Status
 
-This skill tracks locally installed `agy` **v1.5.22**. See [`CHANGELOG.md`](CHANGELOG.md) for full `agy` release history.
+This skill tracks locally installed `agy` **v1.6.1**. See [`CHANGELOG.md`](CHANGELOG.md) for full `agy` release history.
 
 ## Support
 

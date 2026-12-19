@@ -1,4 +1,4 @@
-# `agy` Interactive Interface (TUI) & Remote Control Reference (v1.5.22)
+# `agy` Interactive Interface (TUI) & Remote Control Reference (v1.6.1)
 
 Reference for interactive TUI editing, slash commands, altscreen controls, `/thinking`, transcript mode, `/swarm board`, `--remote-agent` sessions, Remote Control browser view, and OSC 7501 status reporting.
 
@@ -12,6 +12,7 @@ Reference for interactive TUI editing, slash commands, altscreen controls, `/thi
 - [Quick TUI Commands & Workflows](#quick-tui-commands--workflows)
 - [Artifact Viewer & Media Paste](#artifact-viewer--media-paste)
 - [Remote Control Browser View](#remote-control-browser-view)
+- [Agent View, Shared Server & Hub](#agent-view-shared-server--hub)
 - [Terminal Status Reporting (OSC 7501)](#terminal-status-reporting-osc-7501)
 
 ---
@@ -71,7 +72,8 @@ Enable in `/settings` under `Editor Mode` -> `Vim`:
 - **`/projects`**: List projects (current marked), create a project from a name and folder paths (absolute, `~`, or relative), rename/edit folders, or switch projects (starts a new conversation).
 - **`--remote-agent` Sessions**:
   - Header shows `remote workspace`; `@`-mention searches remote files; `/config` separates `TUI` and `Remote Agent` tabs; `/skills` lists cloud plugin skills under `Remote agent skills`; `/model` marks unsupported models and hides local custom models (`v1.5.14`).
-  - **Execution Modes (`default`, `accept-edits`, `plan`)**: `Shift+Tab` cycles between `default` (prompts before remote edits), `accept-edits`, and `plan` (`v1.5.14`) for the session. Set your saved remote default under `Agent Mode` on the `Remote Agent` tab of `/config`.
+  - **Execution Modes (`default`, `accept-edits`, `plan`)**: `Shift+Tab` cycles between `default` (prompts before remote edits), `accept-edits`, and `plan` (`v1.5.14`) for the session. Set your saved remote default under `Agent Mode` on the `Remote Agent` tab of `/config`. That tab's separate `Permission Preset` now offers only `proceed-in-sandbox` and `always-proceed (turbo)` (`v1.5.26`).
+  - **Remote conveniences**: `!` runs commands in a fresh remote sandbox terminal (`v1.5.23`); `/credentials` (`/creds`) manages cloud credentials in a masked panel without saving secrets to history (`v1.5.26`); cloud project create/edit offers an optional `setup.sh` Setup Script step (`v1.5.25`); voice dictation works in remote-agent sessions (`v1.5.24`); per-file inline attachments cap at **8 MiB** (`v1.5.29`) — the Remote Control browser view below keeps its separate 20 MB upload limit.
 
 ---
 
@@ -79,11 +81,11 @@ Enable in `/settings` under `Editor Mode` -> `Vim`:
 
 | Command / Shortcut | Purpose |
 | :--- | :--- |
-| `!<cmd>` | Run a local shell command inline without burning a model turn (streams stdout/stderr in order). |
-| `/btw <query>` | Ask a side question in a card with live read-only tool calls (inherits `Orchestrator` config, `v1.5.15`; permission-requiring tools auto-deny; runs until finished or `Esc`). Copy result with `/copy btw`. |
+| `!<cmd>` | Run a local shell command inline without burning a model turn (streams stdout/stderr in order). `Esc` exits `!` mode/focused items before interrupting a running turn (`v1.5.32`). |
+| `/btw <query>` | Ask a side question in a card with live read-only tool calls (inherits `Orchestrator` config, `v1.5.15`; permission-requiring tools auto-deny; runs until finished or `Esc`). Copy result with `/copy btw`. In `--remote-agent` consumer sessions it is single-shot with **no tool calls** after the first message (`v1.6.0`). |
 | `/thinking [on\|off]` | Stream live model thinking in the transcript and keep finished thoughts expanded (`showThinking`, `v1.5.14`). |
-| `Esc` `Esc` (empty prompt) | **Transcript mode** in altscreen (`v1.5.19`): browse history, search with `/`, jump prompts with `[`/`]`, press `r` for chat-only rewind (leaves files untouched). In inline mode, opens the chat-only rewind picker directly. |
-| `/diff` | Interactive diff viewer with mouse click, wheel/drag scroll, and clean-code drag-copy (`Shift`+drag for native selection, `v1.5.21`), plus `←`/`→` switch files, `/` search (`n`/`N`), `[`/`]` Per Turn jump, `Ctrl+O` fold, `f` changes-only, Commit Tree. |
+| `Esc` `Esc` (empty prompt) | **Transcript mode** in altscreen (`v1.5.19`): browse history, search with `/`, jump prompts with `[`/`]`, press `c` to copy the focused prompt (`v1.5.29`), press `r` for chat-only rewind (leaves files untouched). In inline mode, opens the chat-only rewind picker directly. |
+| `/diff` | Interactive diff viewer with mouse click, wheel/drag scroll, and clean-code drag-copy (`Shift`+drag for native selection, `v1.5.21`), plus `←`/`→` switch files, `/` search (`n`/`N`, incl. `f:`/`-f:` file-path filters since `v1.5.29`), `[`/`]` Per Turn jump, `Ctrl+O` fold, `f` changes-only, Commit Tree. |
 | `/rewind` | Inspect relative timestamps and rewind conversation state **and** workspace file snapshots (for chat-only rewind, use `Esc` `Esc` -> `r`). |
 | `/fork` | Branch the current conversation cleanly. Switches immediately without re-loading full history; for large artifact/scratch folders, points the forked agent at the original folder instead of copying (fast, but **deleting the original conversation also deletes those shared files**). |
 | `/resume [<id-prefix>]` | Open the conversation picker (`Ctrl+F` toggles directory grouping; searches full text on `GEMINI_API_KEY` too, `v1.5.19`) or jump directly to any unique ID prefix. |
@@ -93,16 +95,15 @@ Enable in `/settings` under `Editor Mode` -> `Vim`:
 | `/usage` (`/quota`) | Inspect model quota pools (formats >=24h reset countdowns as `Xd Xh Xm`, `v1.5.17`, and refreshes live during >1m turns, `v1.5.16`). |
 | `/copy [n\|btw]` | Copy latest response, `n`-th response, or active `/btw` answer to clipboard (works over SSH). |
 | `/skills reload` | Hot-reload discovered skills and slash commands without restarting the session. |
-| `/codesearch` (`/cs`, `/search`) | Run workspace code search directly from the TUI. |
 | `/voice` (`F5`) | Voice dictation (auto-finalizes at 3m30s; pair with `agy mic-serve` over SSH; unavailable with `GEMINI_API_KEY`). |
 
 ---
 
 ## Artifact Viewer & Media Paste
 
-- **Inline Kitty Graphics**: Renders LaTeX math and Mermaid flowcharts/sequence diagrams on Kitty-compatible terminals, with Unicode ASCII fallback (`CLI_GRAPHICS=kitty` forces image mode inside `tmux`/`screen` when passthrough is configured).
+- **Inline Kitty Graphics**: Renders LaTeX math and Mermaid flowcharts/sequence diagrams on Kitty-compatible terminals, with Unicode ASCII fallback (`AGY_CLI_GRAPHICS=kitty` forces image mode inside `tmux`/`screen` when passthrough is configured — renamed from `CLI_GRAPHICS` in `v1.5.25`, old name no longer read; tmux 3.3+ needs `allow-passthrough on`).
 - **Controls**: `m` cycles display mode (Image, ASCII, Raw); `t` opens outline; `Left`/`Right` pans wide diagrams; `Ctrl+D`/`Ctrl+U` half-page scrolls; `Ctrl+=`/`Ctrl+-` zooms; `Ctrl+G` opens in `$EDITOR`.
-- **Image Paste & Drag-and-Drop**: `Cmd+V` / `Ctrl+Shift+V` and file drag-and-drop attach images directly (including over SSH with X11/Wayland forwarding).
+- **Image Paste & Drag-and-Drop**: `Cmd+V` / `Ctrl+Shift+V` and file drag-and-drop attach images directly (including over SSH with X11/Wayland forwarding). Image/media-only prompts without text submit and render since `v1.6.1` (recalled queued messages keep their media, labeled `(attached media)`).
 
 ---
 
@@ -117,6 +118,15 @@ When connected via `--remote-control`, `/remote-control`, or `agy remote-control
 
 ---
 
+## Agent View, Shared Server & Hub
+
+- **Agent View (`agy agentview [search] [--needs-you] [--remote-agent]`, or `Alt+[` in-session, `Alt+[`/`Alt+]` cycle list-only/split/conversation-only layouts, `v1.6.0`)**: Full-screen split view listing conversations under `Pinned`, `Needs you`, `Working`, `Unread`, `Recent`, and `Older` beside the live conversation pane — inline digests, approvals, search, pin/unread/rename/stop/archive/delete, per-conversation model selection, and a needs-you counter in the status line/terminal title. Opt in at launch with the `Agent View on Start` setting (`agentViewOnStart`); keybindings remaps in `keybindings.json` apply immediately, even offline (`v1.6.1`). Subagent views show `type: role` labels with the status line pluralizing `1 subagent`/`N subagents` (`v1.6.1`).
+- **Shared local server (`agy server …`, `--server`/`--no-server`, `/detach`, `Shared Server` in `/config`, `v1.6.0`)**: Detach from a terminal while active turns keep running; bare `agy` stays standalone by default (`sharedServer: "off"`).
+- **Web UI hub (`--hub`, default port 4400)**: Serves the embedded browser UI instead of the TUI, honors `--add-dir`, and combines with `--remote-control` in one session (`v1.6.0`). Local-only by default — forward with `ssh -L`.
+- **Themes**: `/theme [scheme]` opens the Color Scheme picker with live preview (`v1.5.24`); `adaptive` follows your terminal background via `lightColorScheme`/`darkColorScheme` (`v1.5.23`); user themes live in `~/.gemini/antigravity-cli/themes/` (`/theme import|new|delete`, `v1.6.0`).
+
+---
+
 ## Terminal Status Reporting (OSC 7501)
 
-Reports `working`, `waiting`, `done`, or `failed` state to supporting terminal tabs/windows. Stays in `working` while paused waiting for non-daemon background tasks or subagents to finish (daemon tasks such as dev servers do not hold it in `working`). Control with `AGY_CLI_OSC7501=on|off` and `AGY_CLI_OSC7501_MESSAGES=brief`.
+Reports `idle`, `working`, `blocked`, `done`, or `error` state to supporting terminal tabs/windows. Stays in `working` while paused waiting for non-daemon background tasks or subagents to finish (daemon tasks such as dev servers do not hold it in `working`). Since `v1.6.1` the conversation title is sent in the `title` field on every state (the earlier `working`-only `msg` is now empty), so titles survive `-c`/`/resume` reconnects. Control with `AGY_CLI_OSC7501=on|off` and `AGY_CLI_OSC7501_MESSAGES=brief` (brief omits the title). OSC 9;4 progress bars (needs-attention state) use `AGY_CLI_OSC94=on|off` (`v1.5.28`, on in tmux by default since `v1.6.1`).

@@ -1,4 +1,4 @@
-# `agy` Custom Agents, Workflows, Swarms & Customization (v1.5.22)
+# `agy` Custom Agents, Workflows, Swarms & Customization (v1.6.1)
 
 Reference for custom Markdown agents, dynamic Python workflows (`run_workflow`), multi-agent swarms, customization manifests, plugin authoring/validation, lifecycle hooks (`hooks.json`), and skill metadata.
 
@@ -65,6 +65,7 @@ You are a Staff Software Engineer. Focus on high-throughput architecture, clean 
 - **Built-in Image Generator**: Image generation requests delegate to the built-in `image-generator` subagent (up to 3 attempts, saved to conversation artifacts).
 - **Dirty-State Worktrees & Non-VCS Copies**: Subagent and swarm Git worktrees under `<appDataDir>/worktrees/` inherit staged, unstaged, and untracked local changes. Outside version control, agents can receive an isolated directory copy (up to 100,000 entries / 4 GiB).
 - **Cross-Subagent Permissions & Compaction**: Approving a permission applies across the entire conversation tree. Compacting a subagent retains the parent's 10 most recent messages.
+- **Non-Interactive by Default (`v1.6.0`)**: Subagents, hidden `run_workflow` workers, and `/btw` questions branched from subagents omit interactive prompt tools such as `ask_question` and `update_steps` unless explicitly configured, and `self`/hidden workers time out after 60s on unanswered permission prompts instead of stalling indefinitely — do not design children that wait for user input.
 
 ---
 
@@ -78,15 +79,18 @@ You are a Staff Software Engineer. Focus on high-throughput architecture, clean 
 | :--- | :--- |
 | `phase(name)` | Starts a named UI phase grouping subsequent logs and agent cards. |
 | `log(*args)` | Appends a line to workflow logs and the UI. |
-| `agent(prompt=None, schema=None, role=None, type_name="self", workspace="inherit", model=None)` | Defines a workflow agent (lazy until awaited or called). `schema` (JSON schema dict/string) is required; the agent returns structured data via its `finish` tool. `await agent(...)` runs once; `a = agent(...)` followed by `await a(prompt, schema)` keeps multi-turn context across calls. |
+| `agent(prompt=None, schema=None, role=None, type_name="self", workspace="inherit", model=None)` | Defines a workflow agent (lazy until awaited or called). `schema` (JSON schema dict/string) is required; the agent returns structured data via its `finish` tool. `await agent(...)` runs once; `a = agent(...)` followed by `await a(prompt, schema)` keeps multi-turn context across calls. After an awaited run finishes (or fails post-creation), the read-only `a.conversation_id` holds the child conversation ID (`None` before/in-flight/cancelled, `v1.5.26`). |
 | `parallel(items, fn)` | Runs `fn(item)` concurrently and returns results in item order; if one fails, remaining tasks cancel. |
 | `pipeline(items, fn)` | Runs and awaits `fn(item)` sequentially in item order. |
-| `call_tool(name, **args)` | Invokes allowed tools directly from Python; raises `ToolError` (`.denied` is `True` on permission/hook denial; workflows cannot prompt the user). |
+| `call_tool(name, **args)` | Invokes allowed tools directly from Python **where the tool description lists `call_tool`** (`ToolError` is injected only then); raises `ToolError` (`.denied` is `True` on permission/hook denial; workflows cannot prompt the user). |
 | `trajectory(last=None, types=None, tools=None, min_index=None, max_index=None)` | Reads earlier parent-conversation steps captured before `run_workflow` started. |
+| `tokens_used(agent_or_scope=None)` | Token dict (`input_tokens`, `output_tokens`, `cache_read_tokens`, `total_tokens`) for the workflow, an `agent()` handle, or a `with_budget` scope (`v1.6.1`). |
+| `with_budget(awaitable_or_callable, max_tokens=None, max_agents=None, max_seconds=None, *, timeout=None)` | Runs work under token/agent/wall-clock caps; raises `BudgetExceeded` (`v1.6.1`, builtin `run-workflow` skill documents it). `max_tokens` includes `cache_read_tokens` and is checked only after a turn completes — pair with `max_agents`/`max_seconds`. |
 
 - **`workspace` values**: `"inherit"` (shared workspace, best for readers), `"share"` (separate working copy sharing the repo), or `"branch"` (isolated clone for parallel editors).
 - **`model` tiers**: `"inherit"` (default), `"flash_lite"`, `"flash"`, or `"pro"`.
 - **Top-level `return`**: Scripts can end with a top-level `return <value>` statement to return the workflow's final result directly (`v1.5.14+`).
+- **Local-file confinement (`v1.5.29`)**: Script paths are canonicalized, sibling `workflow.json` manifests join permission checks, scripts/manifests are verified unchanged between approval and execution, and local reads are bounded to regular files up to 1 MiB. Sandboxed scripts on Windows 11 24H2+ without a system Python get read-only access to the bundled runtime (`v1.6.0`).
 - **Example**:
   ```python
   phase("Discover")
@@ -113,15 +117,15 @@ You are a Staff Software Engineer. Focus on high-throughput architecture, clean 
   - **Worker sizing & sharding**: Pass `n` (homogeneous copies) or `tasks` (per-worker slices) to `swarm{action:"add"}` to spawn `<name>-1`..`<name>-<k>` in one call.
   - **Context & workspace isolation**: Pass `fork: "<member>"` (or `"coordinator"`) to branch from warm context; pass `workspace: "share"` or `"branch"` for parallel editors (commit/land work before `kill`, which permanently deletes the workspace).
   - **Channels & board paging**: Large swarms can split board traffic into channels (`swarm{action:"channel", op:"create|subscribe|unsubscribe|list|archive"}`) and address whole areas with `@#channel` while keeping `main` for cross-area decisions. `read_board` trims pages to the 10 KB cap without skipping unseen `@mentions` (`v1.5.21`), and board wakeup notifications are attributed to `"system"` (`v1.5.16`).
-  - **Quota & stalls**: Workers pause on quota errors instead of looping; switch a waiting worker's model in place via `swarm{action:"model", name, model}` without losing conversation history. Optional `monitor` and `narrator` workers watch for stalls and maintain the UI overview.
-  - **Headless / Remote Control caveat**: `/swarm board` (`Alt+S`) is interactive-TUI only and cannot open in `-p` runs or Remote Control.
+  - **Quota & stalls**: Workers pause on quota errors instead of looping; switch a waiting worker's model in place via `swarm{action:"model", name, model}` without losing conversation history; `model` updates can target `all` workers or a numbered group prefix and revive stopped workers directly onto the new model (`v1.5.31`). Optional `monitor` and `narrator` workers watch for stalls and maintain the UI overview.
+  - **Headless / Remote Control caveat**: `/swarm board` (`Alt+S`) is interactive-only and cannot open in `-p` runs; since `v1.5.28` it is live in `--remote-agent` CLI sessions (tailing the remote sandbox board without waking stopped sandboxes), but it is still not the Remote Control browser view. Unquoted placeholder mentions (`@mention`) are rejected and unknown/killed member mentions warn instead of stalling (`v1.5.25`).
 - **`/teamwork` Run Isolation**: Each `/teamwork` run stores state in its own directory under `<appDataDir>` rather than `.agents/teamwork/`, preventing concurrent workspace runs from colliding.
 
 ---
 
 ## Customization Discovery, Rules & Manifests
 
-- **Dedicated Rule Budget**: Always-on and global rules (`GEMINI.md`, `AGENTS.md`, `.agents/rules/*.md`) have a **24,000-byte per-file cap** (truncated on line boundaries) and a dedicated **20,000-token aggregate budget** so rules never evict skills, workflows, subagents, or MCP tools. Over-budget rules are demoted to file path pointers for on-demand reading.
+- **Dedicated Rule Budget**: Always-on and global rules (`GEMINI.md`, `AGENTS.md`, `.agents/rules/*.md`) have a **24,000-byte per-file cap** (truncated on line boundaries) and a dedicated **20,000-token aggregate budget** so rules never evict skills, workflows, subagents, or MCP tools (builtin skills no longer count against this budget, `v1.5.30`). Over-budget rules are demoted to file path pointers for on-demand reading; standalone `AGENTS.md`/`GEMINI.md` files may carry YAML frontmatter `description` (or `summary`) so the agent sees those summaries in the pointer list (`v1.5.23`). Workspace rule `@[label](path)` includes cannot traverse outside the workspace (`v1.5.32`); global rules/trusted plugins are unchanged.
 - **Hierarchical `.agents/` & `.agent/` Loading**: Manifests (`skills.json`, `plugins.json`, `rules.json`, `agents.json`) merge from every `.agents/` directory between the working directory and the repository root; repo-relative paths inside singular `.agent/` manifests resolve from the repository root matching `.agents/` (`v1.5.21`).
 - **One-Level Directory Scanning**: Directory entries in manifests scan only direct children unless nested sub-items are listed in `include_only`:
   ```json
@@ -135,7 +139,7 @@ You are a Staff Software Engineer. Focus on high-throughput architecture, clean 
     ]
   }
   ```
-- **Workspace Confinement**: Workspace `.agents/plugins.json` and `.agents/skills.json` only load paths inside the workspace or repository root; absolute paths, `../`, and symlink escapes are skipped.
+- **Workspace Confinement**: Workspace `.agents/plugins.json` and `.agents/skills.json` only load paths inside the workspace or repository root; absolute paths, `../`, and symlink escapes are skipped. Symlinked skills/rules under `~/.gemini/config/skills`, `~/.gemini/config/rules`, and `~/.gemini/antigravity-cli/skills` (including symlinked parents) are no longer falsely blocked by the system protection boundary, and symlinked `hooks.json` files prompt instead of hard-denying — permission checks still run on the resolved target (`v1.6.1`).
 
 ---
 
@@ -143,13 +147,14 @@ You are a Staff Software Engineer. Focus on high-throughput architecture, clean 
 
 - **Manifest & Layout**: Place `plugin.json` at the plugin root (or `.antigravity-plugin/plugin.json` / `.gemini-plugin/plugin.json`). Put skills in `skills/<skill>/SKILL.md`, agents in `agents/<agent>.md` (or root `agents.json`), rules in `rules/AGENTS.md` (not root `AGENTS.md`), MCP servers in `mcp_config.json` (or `mcp.json` when `plugin.json` declares an Agent Plugins `$schema`, `v1.5.14`), binaries in `bin/`, and persistent data in `PLUGIN_DATA`.
 - **Native Plugin `hooks.json` Path**: Native plugins **must** place `hooks.json` directly at the plugin root (`<plugin_dir>/hooks.json`). `hooks/hooks.json` is only staged automatically when importing Claude Code or Gemini CLI extensions.
-- **Sidecar Paths & Optional Auth**: `sidecar.json` supports `${HOME}` in `workspaceUris`/`accessGrants`; `auth.json` supports `"optional": true` on API key providers for free-tier unauthenticated use.
+- **Sidecar Paths & Optional Auth**: `sidecar.json` supports `${HOME}` in `workspaceUris`/`accessGrants`; `auth.json` supports `"optional": true` on API key providers for free-tier unauthenticated use, plus `additionalAllowedUnauthenticatedHTTPHosts` (exact/wildcard hosts sandboxed plugin CLIs may reach without credential forwarding, `v1.5.29`).
+- **Agent Plugins 1.1.0 (`v1.6.1`)**: Portable `hooks.json` files now load in local sessions (previously rejected as unsupported), running `SessionStart`, `PreToolUse`, `PostToolUse`, `Stop`, and `UserPromptSubmit`; they do not run under `--remote-agent`, and spec-format `hooks.json` entries are not listed in `/hooks`.
 - **Pre-Install & CI Validation (`agy plugin validate [target] [--strict] [--json]`)**:
   - `target` accepts a local directory or `plugin.json` (default `.`), a `.zip` file or `https://` zip URL, a GitHub repo or subfolder URL (`https://github.com/<owner>/<repo>/tree/<branch>/<path>`), or a `marketplace.json` file/URL (fetched to a temp dir, never installed or run).
-  - Validates `name` (kebab-case), `category`, `author`/`homepage`/`repository`, `logo`/`iconUri`, skills (including folder-name fallback), agents, rules, `hooks.json`, sidecars, context providers, and `extensions["com.google.antigravity"]`. Handles UTF-8 BOM in `plugin.json` and `hooks.json`.
+  - Validates `name` (kebab-case), `category`, `author`/`homepage`/`repository`, `logo`/`iconUri`, skills (including folder-name fallback), agents, rules, `hooks.json` (including Agent Plugins 1.1.0 portable files and `UserPromptSubmit`, `v1.5.23`), sidecars, context providers, and `extensions["com.google.antigravity"]`. Handles UTF-8 BOM in `plugin.json` and `hooks.json`. Errors when an `mcp_<plugin>_<server>_` tool-name prefix blocks tools from loading (64-char/charset limits) and warns when little room remains (`v1.5.25`); warns when components sit under dot-prefixed/`__pycache__` paths dropped from Marketplace bundles (`v1.5.28`).
   - Emits JSON findings under `.findings[]`. Warns if hook commands reference `${PLUGIN_ROOT}` / `$PLUGIN_ROOT` instead of relative paths (fails only with `--strict`).
 - **Claude & Gemini Import (`agy plugin import claude|gemini`)**: Converts Claude Code marketplace plugins, remote HTTP MCPs, `.mcp.json`, manifest `"skills"` arrays, `commands/` into named skills, and `PreToolUse`/`PostToolUse`/`Stop`/`SessionStart` hooks (mapping tool matchers such as `Bash` -> `run_command`, 60s default timeout).
-- **Atomic Installs & Enterprise Controls**: Installs swap atomically with rollback on failure, work with `GEMINI_API_KEY` for `<plugin>@<marketplace>` installs (`v1.5.14`), and reject symlinks escaping the plugin, FIFOs, and device files. When managed admin settings set `pluginControls.pluginsDisabled: true`, built-in plugins stay enabled (`v1.5.16`) while installed, workspace, and marketplace plugins are blocked pre-login and running plugin processes stop immediately if disabled mid-session.
+- **Atomic Installs & Enterprise Controls**: Installs swap atomically with rollback on failure, work with `GEMINI_API_KEY` for `<plugin>@<marketplace>` installs (`v1.5.14`), and reject symlinks escaping the plugin, FIFOs, and device files. When managed admin settings set `pluginControls.pluginsDisabled: true`, built-in plugins stay enabled (`v1.5.16`) while installed, workspace, and marketplace plugins are blocked pre-login and running plugin processes stop immediately if disabled mid-session. Organizations without cloud admin controls can enforce `agentControls`/`browserControls`/`mcpControls`/`featureControls` via an MDM-deployed `admin_settings.json` (cloud admin wins where it applies, `v1.5.32`).
 
 ---
 
@@ -186,7 +191,7 @@ Hooks intercept the agent lifecycle in `.agents/hooks.json`, `~/.gemini/config/h
 ```
 
 - **Grouped events (require `matcher` + `hooks` array)**: `PreToolUse`, `PostToolUse` (matcher regex against tool name such as `"*"`, `"run_command"`, `"run_command|view_file"`).
-- **Flat events (array of handler objects directly)**: `SessionStart`, `PreInvocation`, `PostInvocation`, `Stop`.
+- **Flat events (array of handler objects directly)**: `SessionStart`, `PreInvocation`, `PostInvocation`, `Stop`. Agent Plugins 1.1.0 portable `hooks.json` may also use `UserPromptSubmit` in local sessions (`v1.6.1`).
 - **Common stdin fields**: `conversationId`, `workspacePaths`, `transcriptPath`, `artifactDirectoryPath`, `modelName`, `lastUserInput`, `hookEventName`, `cwd` (agent's working directory).
 
 ### Event Contracts
@@ -196,6 +201,7 @@ Hooks intercept the agent lifecycle in `.agents/hooks.json`, `~/.gemini/config/h
    - Stdout: `{"decision": "allow" | "deny" | "ask" | "force_ask", "reason": "...", "permissionOverrides": [...], "overwrite": { ... }}`.
    - `overwrite` performs a shallow top-level merge into tool call arguments before execution.
    - **Admin precedence**: `PreToolUse` returning `"allow"` cannot bypass organization admin-enforced review policies for unsandboxed commands or out-of-workspace file access.
+   - **Fail-open since `v1.5.25`**: user/workspace `PreToolUse` hooks fail **open** on execution errors (missing binary, timeout, invalid JSON, unrecognized decision) instead of blocking every matching call — a safety gate must exit `0` with explicit `{"decision": "deny"}`. Exit `0` with `{}`/no `decision` now defaults to `"allow"` with normal permission checks (`v1.5.30`; explicit legacy deny fields and organization-required hooks remain fail-closed). Returning `ask`/`force_ask`/`deny_unless_prior_grant`/`deny` for a tool without static permission resources prompts interactively and is denied in headless/autonomous runs (`v1.5.27`).
 2. **`PostToolUse`**:
    - Stdin adds matching `toolCall` (`id` matches `PreToolUse`), `stepIdx`, and optional `error`.
    - Stdout: `{}` or `{"overwriteResult": ...}` (`v1.5.21`) to replace or redact tool output before the model sees it (Agent Plugins `PostToolUse` hooks returning `additional_context` also take effect as of `v1.5.21`).
