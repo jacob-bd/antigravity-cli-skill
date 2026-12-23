@@ -2,14 +2,14 @@
 name: antigravity-cli
 description: "Use when an AI agent or user invokes Google's Antigravity CLI (agy), delegates plan reviews, code reviews, second-opinion audits, or coding tasks to agy or Gemini, checks agy quota or models, configures agy MCP servers, plugins, hooks, or custom agents, migrates from Gemini CLI, or automates agy in scripts, CI/CD, ACP editors, run_workflow, or swarms."
 metadata:
-  version: "1.6.1"
+  version: "1.6.3"
   author: jacob-bd
 ---
-<!-- Version: 1.6.1 -->
+<!-- Version: 1.6.3 -->
 
 # Antigravity CLI (`agy`) Skill
 
-Targets `agy` **v1.6.1** (`~/.local/bin/agy`; override: `ANTIGRAVITY_CLI_ALIAS`). Shares the Go harness with Antigravity IDE (embedded `ripgrep`, zero npm deps). Run `agy --version` to verify (auto-updates).
+Targets `agy` **v1.6.3** (`~/.local/bin/agy`; override: `ANTIGRAVITY_CLI_ALIAS`). Shares the Go harness with Antigravity IDE (embedded `ripgrep`, zero npm deps). Run `agy --version` to verify (auto-updates; set `AGY_CLI_DISABLE_AUTO_UPDATE=1` to pin in CI).
 
 ## Host-Agent Execution Contract (Codex, Claude Code, OpenCode)
 
@@ -36,12 +36,12 @@ Read `.command.data.groups[].buckets[]` (`id`, `name`, `remaining_fraction`, `re
 
 ### 3. Pick Model & Effort
 Run `"$AGY" models` for live `<model>-<effort>` slugs on *this* account (rejects `--output-format`):
-- **Gemini 4 Neon**: up to `xhigh` on Google sign-in, `GEMINI_API_KEY`, `AGY_ADC_AUTH`, and enterprise model gateways.
-- **Gemini 4 Carbon / Hydrogen / Helium (and other families)**: ceilings vary by sign-in method, account, and server config — live `agy models` on Google sign-in already lists Hydrogen/Helium `xhigh`, so trust the live slug list over any fixed ceiling table. A base model name without `--effort` picks the family server-configured default effort (`v1.5.31`; explicit `--effort` and saved per-family choices win).
-- **Orchestrator, Claude & Custom Models**: `gemini-pro-orchestrator` where enabled (configurable `orchestrator` planner/executor in `--settings`, default effort `high`); `max` effort is Claude-only on built-in models (custom `customModels` / `gemini-api://` entries also accept `xhigh` and `max`). Unavailable `--effort` fails fast (exit `1`, 0 turns) with `(available: ...)`.
+- **Gemini 4 Neon & Gemini Helium**: **Neon** (`gemini-4-neon-{low,medium,high,xhigh}`, default `High`) runs up to `xhigh` across Google sign-in, `GEMINI_API_KEY`, `AGY_ADC_AUTH`, and enterprise gateways. **Gemini Helium** (`gemini-helium-{low,medium,high,xhigh}`, default `High`, 512K context) is the fast all-plan model, default for Free/Plus/trial accounts, and default Orchestrator executor (Hydrogen is the fallback). Under `GEMINI_API_KEY`, the default model is the top recommended Gemini model (`v1.6.2`).
+- **Other Gemini families & subagents**: Carbon, Hydrogen, and others vary by account/server config — always trust live `agy models` over a fixed ceiling table. A base model name without `--effort` picks the family server-configured default effort (`v1.5.31`). On personal Google Accounts using a Gemini main model, subagents can run on any enabled Gemini model (`v1.6.2`).
+- **Orchestrator, Claude & Custom Models**: `gemini-pro-orchestrator` where enabled (configurable `orchestrator` planner/executor in `--settings`, default Neon planner / Helium executor at `high`); `max` effort is Claude-only on built-in models (custom `customModels` / `gemini-api://` entries also accept `xhigh` and `max`). Unavailable `--effort` fails fast (exit `1`, 0 turns) with `(available: ...)`.
 
 ### 4. Select Flags & Run a Verified Recipe
-Always pass `--add-dir .` (`cd` alone does not scope workspace) and set `--mode` or `--settings` explicitly (unconfigured sessions default to `auto` where available). Ephemeral `--settings '<json>'` overrides **only** specified keys — bare `{"agentMode":""}` inherits saved `"toolPermission":"always-proceed"` and allows writes, while `"toolPermission":"strict"` blocks even `read_file` in `-p`.
+Always pass `--add-dir .` (`cd` alone does not scope workspace) and set `--mode` or `--settings` explicitly (unconfigured sessions default to `auto` where available; `/config` labels `""` as `request review` since `v1.6.2`). Ephemeral `--settings '<json>'` overrides **only** specified keys — bare `{"agentMode":""}` inherits saved `"toolPermission":"always-proceed"` and allows writes, while `"toolPermission":"strict"` blocks even `read_file` in `-p`. Permission precedence is **`deny > ask > allow`** (`v1.6.2`): a saved `shared` `ask` rule overrides `--settings` `permissions.allow` and soft-denies in `-p`.
 
 | Task | Required Mode / `--settings` | Notes |
 | :--- | :--- | :--- |
@@ -74,12 +74,12 @@ Always pass `--add-dir .` (`cd` alone does not scope workspace) and set `--mode`
 **Prompt, timeout & session-hygiene rules:**
 - Pass `--disable-slash-commands` for arbitrary/path-prefixed prompts (omit only for `/<skill>` or `/usage`). Use `--print="..."` (or argv array) for programmatic/dash-prefixed prompts.
 - **Never pipe `git diff | agy -p "..."`**: `-p` ignores stdin and drops piped data. Let `agy` read files/git natively or pass files via `--add-dir`.
-- Set `--print-timeout 8m`–`15m` (`0s` waits forever, including background tasks) and size host timeouts `+60s` above it (`agy` retries rate limits up to 4m; the model stream idle timeout is **5m** since `v1.5.26`, restored from 10m, so long silent generations can cancel/retry at the idle limit; OAuth tokens refresh on >1h turns). Since `v1.6.1`, headless modes (`-p`, `agy models`, `agy agents`, `agy usage`) no longer probe `/dev/tty`/`tmux` at startup, and cancelled/errored `-p` runs terminate background/daemon tasks instead of holding pipes open. For very long runs, tune compaction with `AGY_CLI_AUTO_COMPACT_OVERRIDE` (`800K` or `80%`).
+- Set `--print-timeout 8m`–`15m` (`0s` waits forever, including background tasks) and size host timeouts `+60s` above it (`agy` executes up to 16 parallel-safe tool calls per turn since `v1.6.2`, retries rate limits up to 4m, and honors `--print-timeout` on `-p` slash commands since `v1.6.2`; the model stream idle timeout is **5m** since `v1.5.26`; OAuth tokens refresh on >1h turns). Since `v1.6.1`–`v1.6.2`, headless modes skip `/dev/tty`/`tmux` probes, fast/errored `-p` turns exit cleanly without hanging, and cancelled/errored `-p` runs terminate background/daemon tasks. Tune compaction with `AGY_CLI_AUTO_COMPACT_OVERRIDE` (`800K` or `80%`).
 - **Headless visibility (`v1.6.0`)**: `-p`/`stream-json` sessions are excluded from Remote Control conversation lists, notifications, and search until interactively resumed — find them via `agy conversations list`, `-r <id>`, or Agent View instead of the browser view.
 - **Disk hygiene for frequent harness runs**: Since `v1.5.15`, `agy` keeps all saved conversations indefinitely (no 500-session auto-prune). Periodically run `agy conversations clean --older-than 30d --yes` or `agy conversations compact --yes` (preview with `--dry-run`).
 
 ### 5. `--dangerously-skip-permissions` Guardrail
-Pass `--dangerously-skip-permissions` **ONLY** when the user explicitly names that flag. It triggers host approval prompts in Codex/Claude Code and cannot bypass protected-command denylists or Enterprise admin policies. On denial, add only that rule to `--settings '{"permissions":{"allow":[...]}}'` and retry.
+Pass `--dangerously-skip-permissions` **ONLY** when the user explicitly names that flag. It triggers host approval prompts in Codex/Claude Code and cannot bypass protected-command denylists, Enterprise admin policies, or `--remote-agent` permission presets (startup race fixed in `v1.6.3`: admin controls and remote presets take immediate precedence over `--dangerously-skip-permissions` and `--sandbox`). On denial, add only that rule to `--settings '{"permissions":{"allow":[...]}}'` and retry (unless a `shared` `ask`/`deny` rule blocks it).
 
 ### 6. Mandatory Completion & Denial Check
 Check exit code and `[ -s out.json ]` **before** parsing JSON (non-zero exits may leave stdout empty). Never treat exit `0` alone as success:
@@ -107,7 +107,7 @@ Run `agy --help` / `agy <subcmd> --help` or see [resources/cheat_sheet.md](resou
 - **Exit `0`**: Success (including retried requests), mid-turn `--print-timeout` partial output (check `.finished_reason`), or headless denial (check `.denied_actions`).
 - **Exit `1`**: Invalid flags/settings/schema, unknown `--conversation` / `-r` ID, unavailable `--effort`, unknown `--agent`, `/credits` without credits, `PreInvocation` hook block, or host sandbox blocking `~/.gemini/antigravity-cli/`.
 - **Exit `2`**: Flag conflict (`-p` + `-i`, bare `-p --<flag>`, bad `--input-format`/`--print-timeout`), interactive-only `/clear` in `-p`, or `GEMINI_API_KEY` with `agy usage`, `/usage`, `/quota`, `/credits`, `--remote-control`, `--remote-agent`, or `-p --version` (`v1.6.1`).
-- **Exit `3`**: Fatal API/model error (`AGY_ERROR: {...}` on stderr, including empty Enterprise prepaid wallet) or `--print-timeout` killing active background tasks.
+- **Exit `3`**: Fatal API/model error (`AGY_ERROR: {...}` on stderr, including empty Enterprise prepaid wallet, unavailable model/org policy/billing, or TLS errors) or `--print-timeout` killing active background tasks. Since `v1.6.3`, print mode marks **timeouts as retryable** and **TLS certificate / unavailable-model errors as non-retryable** (unavailable models stop immediately without retrying).
 
 ## Delegate to `agy` vs. Keep Locally
 - **Delegate to `agy`**: Independent cross-model plan/code/security reviews, large-context or PDF/multimodal analysis, isolated worktree edits, and parallel `run_workflow` fan-out.
@@ -125,10 +125,10 @@ Run `agy --help` / `agy <subcmd> --help` or see [resources/cheat_sheet.md](resou
 - **`agy: command not found`**: Invoke `$HOME/.local/bin/agy` or prepend `$HOME/.local/bin` to `PATH`.
 - **`open ~/.gemini/antigravity-cli/installation_id: operation not permitted`**: Escalate `agy` out of outer host sandbox and omit `--sandbox`.
 - **Read-only run edited files (or denied `read_file`)**: Bare `{"agentMode":""}` inherits saved `always-proceed`, while `"strict"` blocks even `read_file` in `-p`; use `"toolPermission":"request-review"` with `"permissions":{"allow":[]}` (or explicit read-only commands).
-- **`command(git ...)` denied when allowlisted**: `cd` into target repo first and use `"toolPermission":"request-review"` (not `"strict"`).
+- **`command(git ...)` or MCP tool still denied when allowlisted**: `cd` into target repo first, use `"toolPermission":"request-review"` (not `"strict"`), and check `/permissions` for a `shared` `ask`/`deny` rule (`deny > ask > allow` since `v1.6.2`, so `ask` overrides `allow`).
 - **Review asks to approve a plan**: Passed `--mode plan`; use `--settings '{"agentMode":"","toolPermission":"request-review","permissions":{"allow":[]}}'`.
 - **Exit `2` (`-p took "--..." as its prompt`)**: Omit `-p` (or pass `-p ""`) with `--input-format stream-json`.
 - **Exit `2` on `agy usage`, `/usage`, `/quota`, `/credits`, `--remote-control`, `--remote-agent`**: Active `GEMINI_API_KEY` disables these; skip quota checks under API-key auth.
 - **Exit `1` (`conversation "<id>" not found`)**: Headless `-r`/`--conversation` fails fast on invalid IDs (`v1.5.20+`); verify IDs with `agy conversations list`.
 - **Exit `1` (`has no "<level>" effort`)**: Effort unsupported for model/sign-in (`max` is Claude-only on built-in models); pick a slug from `agy models`.
-- **Exit `3`**: Parse `sed -n 's/^AGY_ERROR:[[:space:]]*//p' err.log | jq .`; switch `--model` pool only if `agy usage --json` shows `remaining_fraction == 0` (empty Enterprise prepaid wallets stop immediately).
+- **Exit `3`**: Parse `sed -n 's/^AGY_ERROR:[[:space:]]*//p' err.log | jq .`; do not retry non-retryable errors (TLS certificate, unavailable model/license/GCP org policy/billing, empty Enterprise prepaid wallet, `v1.6.3`); switch `--model` pool only if `agy usage --json` shows `remaining_fraction == 0` or the model is unavailable for the account.

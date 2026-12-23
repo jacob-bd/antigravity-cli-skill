@@ -1,6 +1,6 @@
-# agy CLI Usage Patterns (v1.6.1)
+# agy CLI Usage Patterns (v1.6.3)
 
-Runnable, copy-pasteable recipes for automating, scripting, and orchestrating Google's Antigravity CLI (`agy` v1.6.1). Host coding agents (Claude Code, Codex, OpenCode) should prefer ephemeral `--settings` overrides over `--dangerously-skip-permissions`.
+Runnable, copy-pasteable recipes for automating, scripting, and orchestrating Google's Antigravity CLI (`agy` v1.6.3). Host coding agents (Claude Code, Codex, OpenCode) should prefer ephemeral `--settings` overrides over `--dangerously-skip-permissions`.
 
 ## Contents
 
@@ -147,7 +147,7 @@ jq -r --arg id "$TARGET_MODEL" '
 
 ## Pattern 4: Detecting Incomplete Runs, Denials & `AGY_ERROR` in CI/CD
 
-Always check exit code and `[ -s out.json ]` **before** running `jq`, and strip the `AGY_ERROR:` prefix before piping stderr JSON to `jq`. Exit `3` signals either a fatal API/model error or `--print-timeout` terminating active background tasks.
+Always check exit code and `[ -s out.json ]` **before** running `jq`, and strip the `AGY_ERROR:` prefix before piping stderr JSON to `jq`. Exit `3` signals either a fatal API/model error or `--print-timeout` terminating active background tasks. Since `v1.6.3`, print mode explicitly marks **timeouts as retryable** and **TLS certificate or unavailable-model errors (account/license, GCP org policy, paid billing/region) as non-retryable** (unavailable models stop without retrying) — do not loop on non-retryable errors. Headless MCP denial hints use valid `mcp(<server>/<tool>)` syntax (`v1.6.2`).
 
 ```bash
 #!/usr/bin/env bash
@@ -281,7 +281,7 @@ agy \
 
 ## Pattern 8: Headless Skill Execution & Zero-Turn Inspection
 
-Print mode automatically expands leading `/<skill-name>` and read-only slash commands. Pass `--disable-slash-commands` when a prompt contains arbitrary or path-prefixed text.
+Print mode automatically expands leading `/<skill-name>` and read-only slash commands (since `v1.6.2`, `-p` slash commands properly honor `--print-timeout` instead of stopping after 20 seconds). Pass `--disable-slash-commands` when a prompt contains arbitrary or path-prefixed text.
 
 ```bash
 # Headless read-only skill run on uncommitted git diff (cd into repo first for prefix rules)
@@ -328,7 +328,17 @@ agy --model gemini-4-neon --effort xhigh \
   --output-format json \
   --print-timeout 12m
 
-# Enterprise / AGY_ADC_AUTH Orchestrator (plans with Carbon/Argon High, executes with Hydrogen High)
+# Fast all-plan execution on Gemini Helium (default on Free/Plus/trial accounts and default Orchestrator executor)
+agy --model gemini-helium-high \
+  --disable-slash-commands \
+  --print="Add unit tests for pkg/ring/ring.go and run go test ./pkg/ring/..." \
+  --add-dir . \
+  --mode accept-edits \
+  --settings '{"toolPermission":"always-proceed","artifactReviewPolicy":"always-proceed"}' \
+  --output-format json \
+  --print-timeout 10m
+
+# Orchestrator (default Neon planner / Gemini Helium executor at High, Hydrogen fallback; configurable in /model or --settings)
 agy --model gemini-pro-orchestrator \
   --disable-slash-commands \
   --print="Implement pagination across pkg/api/ and update integration tests." \
@@ -410,7 +420,7 @@ fi
 
 ## Pattern 12: Auto Mode for Hands-Off Refactors
 
-In Auto mode, workspace edits, outside-workspace reads (`v1.5.14`), outside-workspace VCS or additive edits (`v1.5.16`), and safe sandboxed commands proceed without prompts, while risky or irreversible actions ask and sandbox-escape checks run on a fast reviewer model. On consumer accounts, MCP calls advertised `readOnlyHint: true` (and not `destructiveHint: true`) auto-approve, still honoring explicit `Deny`/`Ask` rules (`v1.6.0`). If the terminal sandbox is unavailable, `-p --mode auto` prints the exact reason in its fallback warning (`v1.5.19`).
+In Auto mode, workspace edits, outside-workspace reads (`v1.5.14`), outside-workspace VCS or additive edits (`v1.5.16`), and safe sandboxed commands proceed without prompts, while risky or irreversible actions ask and sandbox-escape checks run on a fast reviewer model (retrying automatically after brief rate limits or server errors, `v1.6.2`). On consumer accounts, MCP calls advertised `readOnlyHint: true` (and not `destructiveHint: true`) auto-approve, still honoring explicit `Deny`/`Ask` rules (`v1.6.0`). If the terminal sandbox is unavailable, `-p --mode auto` prints the exact reason in its fallback warning (`v1.5.19`).
 
 ```bash
 # Interactive Auto mode session
@@ -435,7 +445,7 @@ Use `/swarm` in the interactive TUI for collaborative parallel teams over a shar
 
 ## Pattern 14: Validating, Installing & Auditing Plugins in CI
 
-`agy plugin validate [target]` inspects a local folder/`plugin.json`, a `.zip` archive, an `https://` archive URL, a GitHub repo/subfolder URL, or a `marketplace.json` without installing or running anything. Findings appear under `.findings[]`.
+`agy plugin validate [target]` inspects a local folder/`plugin.json`, a `.zip` archive, an `https://` archive URL, a GitHub repo/subfolder URL, or a `marketplace.json` without installing or running anything. Findings appear under `.findings[]`. Since `v1.6.2`, `agy plugin uninstall` (uninstalled target) and `agy plugin import` (failed import) return non-zero exit codes in CI, and `/plugin install` accepts bare plugin names without `@<marketplace>` and `github.com` URLs.
 
 ```bash
 #!/usr/bin/env bash
@@ -479,7 +489,7 @@ Mark a plugin's API key provider `"optional": true` so users can run at a free/u
 
 ## Pattern 16: Managing MCP Servers via CLI
 
-Manage `~/.gemini/config/mcp_config.json` with `agy mcp`. Remote servers use Streamable HTTP (`/mcp`); use `--` before commands carrying dash flags.
+Manage `~/.gemini/config/mcp_config.json` with `agy mcp` (accepts comments, trailing commas, and UTF-8 BOM since `v1.6.2`; saving rewrites without comments). Remote servers use Streamable HTTP (`/mcp`); use `--` before commands carrying dash flags.
 
 ```bash
 # List configured MCP servers
@@ -613,7 +623,7 @@ echo '{}'
 
 ## Pattern 20: Embedding `agy` via ACP, Cloud Remote Agents & Remote Control
 
-Use `agy acp` for persistent IDE/editor integration, `--remote-agent` for cloud workspaces, and `agy remote-control` for background daemon access. ACP now supports `session/fork` (incl. per-turn `messageId`), a `/usage` command, HTTP MCP in single-process mode with lazy `call_mcp_tool` loading, `autoReview` metadata, and audio/video/PDF prompt blocks (`v1.5.23`–`v1.5.31`); see `cheat_sheet.md`. Note that `--remote-agent` and `--remote-control` require OAuth/account auth and exit `2` when connected with `GEMINI_API_KEY`, and `--remote-agent` per-file attachments cap at 8 MiB (`v1.5.29`).
+Use `agy acp` for persistent IDE/editor integration, `--remote-agent` for cloud workspaces, and `agy remote-control` for background daemon access. ACP supports `session/fork` (incl. per-turn `messageId`), a `/usage` command, HTTP MCP in single-process mode with lazy `call_mcp_tool` loading, `autoReview` metadata, audio/video/PDF prompt blocks, ADC token refresh, `useG1Credits` honoring, and `PreToolUse` rewrite notifications (`v1.5.23`–`v1.6.2`); see `cheat_sheet.md`. `--remote-agent` supports `/rewind` (`/undo`, `v1.6.2`) and `/diff` (`All Changes` + `Per Turn`, `v1.6.3`), and its remote permission preset takes immediate precedence over `--dangerously-skip-permissions`/`--sandbox` (`v1.6.3`). Note that `--remote-agent` and `--remote-control` require OAuth/account auth and exit `2` when connected with `GEMINI_API_KEY`, and `--remote-agent` per-file attachments cap at 8 MiB (`v1.5.29`).
 
 ```bash
 # Authenticate once over SSH or in a headless terminal for ACP
@@ -638,7 +648,7 @@ agy remote-control stop
 
 ## Pattern 21: Direct Gemini API Key Authentication (`GEMINI_API_KEY`)
 
-Authenticate directly against the Gemini API without OAuth sign-in. Skip `agy usage`, `/usage`, `/quota`, `/credits`, `--remote-agent`, and `--remote-control` (all exit `2` with `GEMINI_API_KEY`).
+Authenticate directly against the Gemini API without OAuth sign-in (defaults to the top recommended Gemini model since `v1.6.2`). Skip `agy usage`, `/usage`, `/quota`, `/credits`, `--remote-agent`, and `--remote-control` (all exit `2` with `GEMINI_API_KEY`). Set `AGY_CLI_DISABLE_AUTO_UPDATE=1` (`true`/`1`/`on`, `v1.6.2`) to pin the CLI binary in CI.
 
 ```bash
 export GEMINI_API_KEY="AIzaSy-your-real-key"

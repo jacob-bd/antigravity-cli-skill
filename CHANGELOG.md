@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.3] - 2026-12-23
+
+### Added
+- `agy` v1.6.2–v1.6.3 coverage across `SKILL.md`, all resource guides, and usage patterns (verified against local `agy` v1.6.3 and live `antigravity.google` docs/schema):
+  - **Models & subagents (`v1.6.2`)**: Highlighted **Gemini Helium** (`gemini-helium-{low,medium,high,xhigh}`, default `High`, 512K context) as the all-plan fast model, Free/Plus/trial default, and default Orchestrator executor (Hydrogen fallback); documented arbitrary enabled Gemini subagent model selection on personal Google Accounts and `GEMINI_API_KEY` defaulting to the top recommended Gemini model.
+  - **Agent speed & multimodal capacity (`v1.6.2`)**: Documented concurrent execution of up to **16 consecutive parallel-safe tool calls** per turn and the raised **64 MiB** encoded media request budget on personal Google Account Gemini models (up from 24 MiB).
+  - **Settings schema & CI env vars (`v1.6.2`)**: Added `AGY_CLI_DISABLE_AUTO_UPDATE` (`true`, `1`, or `on`), official `settings.json` JSON Schema (`https://antigravity.google/schemas/v1/settings.json`), `disableSlashCommands`, and the complete `permissionRule` action set (`command`, `read_file`, `write_file`, `read_url`, `execute_url`, `mcp`, `unsandboxed`).
+  - **Remote Agents, Agent View & TUI (`v1.6.2`–`v1.6.3`)**: Added `--remote-agent` `/diff` (`All Changes` + `Per Turn` without waking stopped sandboxes, `Commit Tree` hidden) and remote Git `vcs` for custom status lines, `--remote-agent` `/rewind` (`/undo`) and double-`Esc` rewind, top-10 recent/frequent `/projects`, `/plugin` hook review step with `needs review` badge, `/grill-me` grouped question rounds, sentence-case multilingual auto-titles skipping greetings, `<agent-embed>` sibling `.md` rendering, SSH `agy mic-serve` guidance, Agent View instant cache + detailed `Error` digest rows + subagent-named approval hints + `owner/repo#N` PR links, and OSC 7501 plain-text reply previews + MCP OAuth `blocked` state.
+
+### Changed
+- **Permission precedence (`v1.6.2`)**: Documented **`deny > ask > allow`** across `SKILL.md`, `cheat_sheet.md`, and `delegation_playbook.md` — a saved `ask` rule (including in `shared` scope) now always overrides an `allow` rule for the same target unless approved in the current session, and `strict` prompts on browser downloads even with a saved `allow` rule.
+- **Print-mode error retryability (`v1.6.2`–`v1.6.3`)**: Documented improved model/license/GCP-org-policy/billing/TLS/timeout error messages and print-mode retryability markers (**timeouts retryable**, **TLS certificate and unavailable-model errors non-retryable**, stopping immediately without retrying).
+- **Plugins, `/hooks` & `/config` (`v1.6.2`–`v1.6.3`)**: Corrected `/hooks` guidance (Agent Plugins 1.1.0 hooks now appear in `/hooks`, marked read-only); documented `/config` relabeling `Agent Mode` `default` to `request review` (saved `""` unchanged), `/plugin install` parity (bare names and `github.com` URLs), CI-safe non-zero exits on `agy plugin uninstall`/`import`, JSONC/BOM tolerance in `mcp_config.json`/`plugin.json`, `PreToolUse` rewritten-arg previews/ACP notifications, context-compaction skill re-read reminders, and Auto mode retrying command safety reviews on transient errors.
+
+### Fixed
+- Documented key `v1.6.2`–`v1.6.3` reliability and security fixes for agents: `-p` slash commands honoring `--print-timeout` (instead of stopping at 20s), `-p` fast/errored hang fixes, valid `mcp(<server>/<tool>)` denial hints, startup-race fix ensuring admin policies and `--remote-agent` presets take immediate precedence over `--dangerously-skip-permissions`/`--sandbox`, `agy server status`/`restart` tracking active background tasks and subagents, ACP ADC token refresh / `useG1Credits` / stream-close fixes, worktree skipping of untracked nested Git repos and cleanup of failed subagent worktrees, `/swarm` idle-stall fix, `edit_file` empty-replacement guard and CRLF preservation, Windows directory junction support, and plugin/MCP OAuth redirect & symlink security hardening.
+
 ## [1.6.1] - 2026-12-19
 
 ### Added
